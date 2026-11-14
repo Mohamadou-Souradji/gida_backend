@@ -15,4 +15,12 @@ public interface ConversationRepository extends JpaRepository<Conversation, Stri
 
     @Query("select c from Conversation c where (c.participantA.id = :a and c.participantB.id = :b) or (c.participantA.id = :b and c.participantB.id = :a)")
     List<Conversation> findEntre(@Param("a") String a, @Param("b") String b);
+
+    /** Une conversation = un projet et deux personnes (RG-31). */
+    @Query("select c from Conversation c where c.projet.id = :projetId and ((c.participantA.id = :a and c.participantB.id = :b) or (c.participantA.id = :b and c.participantB.id = :a))")
+    List<Conversation> findSurProjet(@Param("projetId") String projetId, @Param("a") String a, @Param("b") String b);
+
+    /** Conversation sans projet entre deux personnes (fiche, demande de prix). */
+    @Query("select c from Conversation c where c.projet is null and ((c.participantA.id = :a and c.participantB.id = :b) or (c.participantA.id = :b and c.participantB.id = :a))")
+    List<Conversation> findHorsProjet(@Param("a") String a, @Param("b") String b);
 }

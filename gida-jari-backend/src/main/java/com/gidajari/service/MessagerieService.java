@@ -1,7 +1,9 @@
 package com.gidajari.service;
 
+import com.gidajari.dto.Fiches;
 import com.gidajari.entity.Conversation;
 import com.gidajari.entity.Message;
+import com.gidajari.entity.Projet;
 import com.gidajari.entity.User;
 import com.gidajari.repository.ConversationRepository;
 import com.gidajari.repository.MessageRepository;
@@ -18,6 +20,10 @@ import java.util.List;
 /**
  * Messagerie interne (entites Conversation / Message, P2) : les echanges
  * restent sur la plateforme (anti-contournement, trace en cas de litige).
+ *
+ * Une conversation = un projet et deux personnes (RG-31) : deux chantiers d'un meme artisan avec
+ * deux clients differents ont chacun leur conversation (correction de AN-04). Les echanges hors
+ * projet (fiche d'un professionnel, demande de prix) ont leur propre conversation, sans projet.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,36 +35,84 @@ public class MessagerieService {
     private final ProjetRepository projetRepository;
     private final NotificationService notificationService;
 
-    /** Envoie un message a un utilisateur, en reutilisant la conversation existante entre les deux. */
+    /** Envoie un message a un utilisateur, dans la conversation du projet (ou hors projet). */
     @Transactional
     public Message ecrire(User expediteur, String destinataireId, String projetId, String contenu) {
         if (expediteur.getId().equals(destinataireId)) {
-            throw new IllegalArgumentException("Impossible de s'ecrire a soi-meme");
+            throw new IllegalArgumentException("Impossible de s'écrire à soi-même");
         }
         User destinataire = userRepository.findById(destinataireId)
                 .orElseThrow(() -> new RessourceIntrouvableException("Destinataire introuvable"));
-        Conversation c = conversationRepository.findEntre(expediteur.getId(), destinataireId).stream()
-                .findFirst()
-                .orElseGet(() -> {
-                    Conversation nouvelle = new Conversation();
-                    nouvelle.setParticipantA(expediteur);
-                    nouvelle.setParticipantB(destinataire);
-                    if (projetId != null && !projetId.isBlank()) {
-                        projetRepository.findById(projetId).ifPresent(nouvelle::setProjet);
-                    }
-                    return conversationRepository.save(nouvelle);
-                });
-        return ajouter(c, expediteur, contenu);
+        Projet projet = null;
+        if (projetId != null && !projetId.isBlank()) {
+            projet = projetRepository.findById(projetId)
+                    .orElseThrow(() -> new RessourceIntrouvableException("Projet introuvable"));
+        }
+        Conversation c = ouvrir(expediteur, destinataire, projet);
+        return ajouter(c, expediteur, contenu, true);
+    }
+
+    /**
+     * Renvoie la conversation (projet, deux personnes), en la creant si besoin. Utilise par le
+     * bouton "Ecrire" (RG-33) et a la creation du chantier (RG-18).
+     */
+    @Transactional
+    public Conversation ouvrir(User a, User b, Projet projet) {
+        List<Conversation> existantes = projet != null
+                ? conversationRepository.findSurProjet(projet.getId(), a.getId(), b.getId())
+                : conversationRepository.findHorsProjet(a.getId(), b.getId());
+        if (!existantes.isEmpty()) {
+            return existantes.get(0);
+        }
+        Conversation nouvelle = new Conversation();
+        nouvelle.setParticipantA(a);
+        nouvelle.setParticipantB(b);
+        nouvelle.setProjet(projet);
+        return conversationRepository.save(nouvelle);
+    }
+
+    /** Conversation existante (sans la creer). */
+    public java.util.Optional<Conversation> trouver(User a, User b, Projet projet) {
+        List<Conversation> existantes = projet != null
+                ? conversationRepository.findSurProjet(projet.getId(), a.getId(), b.getId())
+                : conversationRepository.findHorsProjet(a.getId(), b.getId());
+        return existantes.stream().findFirst();
+    }
+
+    /** Bouton "Ecrire" : ouvre (sans envoyer de message) la conversation avec une personne. */
+    @Transactional
+    public Conversation ouvrir(User moi, String autreId, String projetId) {
+        if (moi.getId().equals(autreId)) {
+            throw new IllegalArgumentException("Impossible de s'écrire à soi-même");
+        }
+        User autre = userRepository.findById(autreId)
+                .orElseThrow(() -> new RessourceIntrouvableException("Utilisateur introuvable"));
+        Projet projet = null;
+        if (projetId != null && !projetId.isBlank()) {
+            projet = projetRepository.findById(projetId)
+                    .orElseThrow(() -> new RessourceIntrouvableException("Projet introuvable"));
+        }
+        return ouvrir(moi, autre, projet);
     }
 
     @Transactional
     public Message repondre(String conversationId, User expediteur, String contenu) {
         Conversation c = getParticipant(conversationId, expediteur);
-        return ajouter(c, expediteur, contenu);
+        return ajouter(c, expediteur, contenu, true);
+    }
+
+    /** Message ecrit par une action (demande de prix...) : notifie ou non le destinataire. */
+    @Transactional
+    public Message ajouterAuNomDe(Conversation c, User expediteur, String contenu, boolean notifier) {
+        return ajouter(c, expediteur, contenu, notifier);
     }
 
     public List<Conversation> mesConversations(String userId) {
         return conversationRepository.findByParticipant(userId);
+    }
+
+    public Conversation conversation(String conversationId, User lecteur) {
+        return getParticipant(conversationId, lecteur);
     }
 
     /** Messages d'une conversation ; marque comme lus ceux recus par le lecteur. */
@@ -76,22 +130,27 @@ public class MessagerieService {
         return messageRepository.countByConversationIdAndLuFalseAndExpediteurIdNot(conversationId, userId);
     }
 
-    private Message ajouter(Conversation c, User expediteur, String contenu) {
+    private Message ajouter(Conversation c, User expediteur, String contenu, boolean notifier) {
         Message m = new Message();
         m.setConversation(c);
         m.setExpediteur(expediteur);
         m.setContenu(contenu);
         Message saved = messageRepository.save(m);
-        User autre = c.getParticipantA().getId().equals(expediteur.getId()) ? c.getParticipantB() : c.getParticipantA();
-        notificationService.notifier(autre, "Nouveau message", contenu.length() > 80 ? contenu.substring(0, 80) + "..." : contenu);
+        if (notifier) {
+            User autre = c.autre(expediteur.getId());
+            String debut = contenu.length() > 80 ? contenu.substring(0, 80) + "…" : contenu;
+            // C7 "Nouveau message" : "[Nom] : [debut du message]", ouvre la conversation.
+            notificationService.notifier(autre, "Nouveau message", Fiches.nom(expediteur) + " : " + debut,
+                    "/messagerie/" + c.getId());
+        }
         return saved;
     }
 
     private Conversation getParticipant(String conversationId, User user) {
         Conversation c = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new RessourceIntrouvableException("Conversation introuvable"));
-        if (!c.getParticipantA().getId().equals(user.getId()) && !c.getParticipantB().getId().equals(user.getId())) {
-            throw new AccesRefuseException("Vous ne participez pas a cette conversation");
+        if (!c.concerne(user.getId())) {
+            throw new AccesRefuseException("Vous ne participez pas à cette conversation");
         }
         return c;
     }

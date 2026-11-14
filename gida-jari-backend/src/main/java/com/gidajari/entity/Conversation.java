@@ -33,6 +33,7 @@ public class Conversation {
     @JoinColumn(name = "participant_b_id", nullable = false)
     private User participantB;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "projet_id")
     private Projet projet;
@@ -43,4 +44,28 @@ public class Conversation {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    /** En-tete de la conversation : nom, role (profileType), badges des deux personnes (RG-32). */
+    @JsonProperty("participants")
+    public List<com.gidajari.dto.Fiches.Personne> listeParticipants() {
+        return List.of(com.gidajari.dto.Fiches.Personne.de(participantA), com.gidajari.dto.Fiches.Personne.de(participantB));
+    }
+
+    @JsonProperty("projetId")
+    public String idDuProjet() {
+        return projet != null ? projet.getId() : null;
+    }
+
+    @JsonProperty("projetTitre")
+    public String titreDuProjet() {
+        return projet != null ? projet.getTitre() : null;
+    }
+
+    public boolean concerne(String userId) {
+        return participantA.getId().equals(userId) || participantB.getId().equals(userId);
+    }
+
+    public User autre(String userId) {
+        return participantA.getId().equals(userId) ? participantB : participantA;
+    }
 }

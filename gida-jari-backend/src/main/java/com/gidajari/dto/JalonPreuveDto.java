@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 public record JalonPreuveDto(
         @NotBlank String jalonId,
         @NotBlank String photoUrl,
-        @NotNull Double latitude,
-        @NotNull Double longitude
+        /** Facultatives (RG-25) : sans position, la preuve part avec la mention "Position non fournie". */
+        Double latitude,
+        Double longitude
 ) {}

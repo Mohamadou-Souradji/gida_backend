@@ -56,4 +56,14 @@ public class PropositionEtude {
     private Instant createdAt = Instant.now();
 
     private Instant envoyeeLe;
+
+    private Instant decideLe;
+
+    /** Delai global annonce par l'ingenieur. */
+    private String delai;
+
+    /** Cle unique d'envoi : un double appui ne cree qu'une proposition (RG-20). */
+    @JsonIgnore
+    @Column(unique = true, length = 80)
+    private String cleEnvoi;
 }

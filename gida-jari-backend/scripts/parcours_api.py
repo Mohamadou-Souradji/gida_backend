@@ -1,3 +1,5 @@
+"""OBSOLETE depuis la mise a jour P1 (connexion par mot de passe, devis, "Engager" supprime) :
+utiliser parcours_p1.py."""
 """
 Parcours de bout en bout de l'API Gida Jari, back-office inclus.
 

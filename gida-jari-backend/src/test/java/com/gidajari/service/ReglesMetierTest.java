@@ -19,7 +19,8 @@ class ReglesMetierTest {
 
     private final KYCService kycService = new KYCService(
             Mockito.mock(KYCSubmissionRepository.class), Mockito.mock(UserRepository.class),
-            Mockito.mock(AdminJournalService.class), Mockito.mock(NotificationService.class));
+            Mockito.mock(AdminJournalService.class), Mockito.mock(NotificationService.class),
+            Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
 
     @Test
     void kycInsuffisantBloqueLAction() {

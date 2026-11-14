@@ -1,5 +1,7 @@
 package com.gidajari.service;
 
+import com.gidajari.entity.Devis;
+import com.gidajari.entity.DevisEtape;
 import com.gidajari.entity.EscrowMilestone;
 import com.gidajari.entity.EscrowTransaction;
 import com.gidajari.entity.Jalon;
@@ -11,6 +13,8 @@ import com.gidajari.entity.enums.KycLevel;
 import com.gidajari.entity.enums.NiveauCommission;
 import com.gidajari.entity.enums.OperateurMobileMoney;
 import com.gidajari.entity.enums.ProfileType;
+import com.gidajari.entity.enums.ProjetStatus;
+import com.gidajari.dto.Fiches;
 import com.gidajari.integration.MobileMoneyGateway;
 import com.gidajari.repository.EscrowMilestoneRepository;
 import com.gidajari.repository.EscrowTransactionRepository;
@@ -26,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -75,6 +80,7 @@ public class EscrowService {
     private final NotificationService notificationService;
     private final AdminJournalService journal;
     private final MobileMoneyGateway mobileMoneyGateway;
+    private final ModeDemonstration modeDemonstration;
 
     @Value("${gida-jari.escrow.commission.standard}")
     private double tauxStandard;
@@ -146,6 +152,94 @@ public class EscrowService {
         return saved;
     }
 
+    /**
+     * Le prestataire a confirme un devis accepte (RG-18) : le chantier est cree avec les etapes
+     * et les montants EXACTS du devis ("En attente du depot"). Les etapes que le client avait
+     * pu definir lui-meme avant (ancien parcours) sont remplacees.
+     * Aucune verification d'identite n'est exigee ici : elle l'est au versement (RG-09).
+     */
+    @Transactional
+    public EscrowTransaction creerChantierDepuisDevis(Devis devis) {
+        Projet projet = devis.getProjet();
+        if (sequestreActif(projet.getId()).isPresent()) {
+            throw new IllegalStateException("Un chantier existe déjà pour ce projet");
+        }
+        List<Jalon> anciens = jalonRepository.findByProjetIdOrderByOrdreAsc(projet.getId());
+        projet.getJalons().removeAll(anciens);
+        jalonRepository.deleteAll(anciens);
+
+        EscrowTransaction t = new EscrowTransaction();
+        t.setProjet(projet);
+        t.setPayeur(projet.getClient());
+        t.setBeneficiaire(devis.getPrestataire());
+        t.setNiveauCommission(NiveauCommission.STANDARD);
+        t.setStatut(EscrowStatus.DRAFT);
+        t.setDevis(devis);
+        t.setDelai(devis.getDelai());
+        long total = 0;
+        for (DevisEtape e : devis.getEtapes()) {
+            Jalon j = new Jalon();
+            j.setProjet(projet);
+            j.setOrdre(e.getOrdre());
+            j.setLibelle(e.getLibelle());
+            j.setMontantFcfa(e.getMontantFcfa());
+            j.setDureeJours(e.getDureeJours());
+            projet.getJalons().add(j);
+            jalonRepository.save(j);
+
+            EscrowMilestone m = new EscrowMilestone();
+            m.setEscrowTransaction(t);
+            m.setJalon(j);
+            m.setMontantFcfa(e.getMontantFcfa());
+            t.getMilestones().add(m);
+            total += e.getMontantFcfa();
+        }
+        t.setMontantTotalFcfa(total);
+        t.setUpdatedAt(Instant.now());
+        projet.setStatut(ProjetStatus.PRESTATAIRE_CHOISI);
+        projetRepository.save(projet);
+        return escrowTransactionRepository.save(t);
+    }
+
+    /**
+     * Mode demonstration (D-04, RG-23) : "Simuler le depot" de l'etape suivante (ou de toutes)
+     * sans argent reel ni numero de paiement. Reserve aux comptes de test.
+     */
+    @Transactional
+    public EscrowTransaction simulerDepot(String transactionId, User client, boolean toutesLesEtapes) {
+        EscrowTransaction t = getOrThrow(transactionId);
+        exigerMemeUtilisateur(t.getPayeur(), client, "Seul le client du chantier peut déposer l'argent");
+        modeDemonstration.exigerSimulationAutorisee(client);
+        if (ETATS_TERMINAUX.contains(t.getStatut()) || t.getStatut() == EscrowStatus.PENDING_PAYMENT) {
+            throw new IllegalStateException("Ce chantier n'attend pas de dépôt");
+        }
+        List<EscrowMilestone> aDeposer = t.getMilestones().stream()
+                .filter(m -> !m.isDepose() && m.getJalon() != null && m.getJalon().getStatut() != JalonStatus.ANNULE)
+                .sorted(Comparator.comparing(m -> m.getJalon().getOrdre()))
+                .toList();
+        if (aDeposer.isEmpty()) {
+            throw new IllegalStateException("L'argent de toutes les étapes est déjà sécurisé");
+        }
+        if (!toutesLesEtapes) {
+            aDeposer = aDeposer.subList(0, 1);
+        }
+        for (EscrowMilestone m : aDeposer) {
+            m.setDepose(true);
+            m.setDeposeLe(Instant.now());
+            m.setDepotSimule(true);
+        }
+        if (t.getStatut() == EscrowStatus.DRAFT) {
+            t.setStatut(EscrowStatus.FUNDED);
+        }
+        t.setUpdatedAt(Instant.now());
+        String etapes = aDeposer.stream().map(m -> String.valueOf(m.getJalon().getOrdre()))
+                .reduce((a, b) -> a + ", " + b).orElse("");
+        notificationService.notifier(t.getBeneficiaire(), "Argent déposé",
+                (aDeposer.size() > 1 ? "L'argent des étapes " : "L'argent de l'étape ") + etapes
+                        + " est sécurisé. Vous pouvez commencer.", "/chantiers/" + t.getId());
+        return escrowTransactionRepository.save(t);
+    }
+
     /** DRAFT -> PENDING_PAYMENT : le client paie par Mobile Money vers le compte de sequestre. */
     @Transactional
     public EscrowTransaction payer(String transactionId, User client, OperateurMobileMoney operateur, String numero) {
@@ -195,6 +289,13 @@ public class EscrowService {
     }
 
     private void financer(EscrowTransaction t) {
+        // Paiement Mobile Money global : l'argent de toutes les etapes est depose.
+        t.getMilestones().forEach(m -> {
+            if (!m.isDepose()) {
+                m.setDepose(true);
+                m.setDeposeLe(Instant.now());
+            }
+        });
         t.setStatut(EscrowStatus.FUNDED);
         t.setUpdatedAt(Instant.now());
         notificationService.notifier(t.getPayeur(), "Séquestre alimenté",
@@ -219,6 +320,11 @@ public class EscrowService {
         if (jalon.getStatut() != JalonStatus.A_FAIRE && jalon.getStatut() != JalonStatus.REJETE) {
             throw new IllegalStateException("Ce jalon est déjà " + jalon.getStatut());
         }
+        EscrowMilestone tranche = trancheDuJalon(t, jalon);
+        if (!tranche.isDepose()) {
+            throw new IllegalStateException("L'argent de l'étape " + jalon.getOrdre()
+                    + " n'est pas encore sécurisé : ne commencez pas avant le message « Argent sécurisé ».");
+        }
         jalon.setPreuvePhotoUrls(photoUrl);
         jalon.setLatitude(latitude);
         jalon.setLongitude(longitude);
@@ -227,8 +333,12 @@ public class EscrowService {
         jalon.setCommentaireClient(null);
         jalonRepository.save(jalon);
 
-        notificationService.notifier(t.getPayeur(), "Jalon à valider",
-                "\"" + jalon.getLibelle() + "\" a été soumis. Sans reponse sous 48h il sera validé automatiquement.");
+        String texte = Fiches.nom(t.getBeneficiaire()) + " a terminé l'étape " + jalon.getOrdre()
+                + " : vérifiez les photos et validez.";
+        notificationService.notifier(t.getPayeur(), "Étape à valider", texte, "/chantiers/" + t.getId());
+        if (t.getIngenieurSuivi() != null) {
+            notificationService.notifier(t.getIngenieurSuivi(), "Étape à vérifier", texte, "/chantiers/" + t.getId());
+        }
         return jalon;
     }
 
@@ -257,8 +367,9 @@ public class EscrowService {
         jalon.setStatut(JalonStatus.REJETE);
         jalon.setCommentaireClient(motif);
         jalonRepository.save(jalon);
-        notificationService.notifier(t.getBeneficiaire(), "Jalon refusé",
-                "\"" + jalon.getLibelle() + "\" a été refusé : " + motif + ". Corrigez puis soumettez une nouvelle preuve.");
+        notificationService.notifier(t.getBeneficiaire(), "Correction demandée",
+                "Le client demande une correction pour l'étape " + jalon.getOrdre() + " : " + motif + ".",
+                "/chantiers/" + t.getId());
         return jalon;
     }
 
@@ -283,11 +394,14 @@ public class EscrowService {
         jalon.setStatut(JalonStatus.VALIDE);
         jalon.setValideLe(Instant.now());
         jalonRepository.save(jalon);
-        EscrowMilestone m = t.getMilestones().stream()
+        libererTranche(t, trancheDuJalon(t, jalon));
+    }
+
+    EscrowMilestone trancheDuJalon(EscrowTransaction t, Jalon jalon) {
+        return t.getMilestones().stream()
                 .filter(x -> x.getJalon() != null && x.getJalon().getId().equals(jalon.getId()))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Aucune tranché de séquestre pour ce jalon"));
-        libererTranche(t, m);
+                .orElseThrow(() -> new IllegalStateException("Aucune tranche de séquestre pour ce jalon"));
     }
 
     // ------------------------------------------------------------------
@@ -304,37 +418,97 @@ public class EscrowService {
             throw new IllegalStateException("Impossible de liberer une tranché : séquestre en état " + t.getStatut());
         }
         crediterTranche(t, milestone);
-        t.setStatut(t.getMontantLibereFcfa() >= t.getMontantTotalFcfa()
-                ? EscrowStatus.COMPLETED
-                : EscrowStatus.PARTIAL_RELEASE);
+        return mettreAJourAvancement(t);
+    }
+
+    /** PARTIAL_RELEASE, ou COMPLETED quand chaque etape est versee ou annulee par mediation. */
+    EscrowTransaction mettreAJourAvancement(EscrowTransaction t) {
+        boolean toutRegle = !t.getMilestones().isEmpty() && t.getMilestones().stream().allMatch(m -> m.isLibere()
+                || (m.getJalon() != null && m.getJalon().getStatut() == JalonStatus.ANNULE));
+        boolean unVersement = t.getMilestones().stream().anyMatch(EscrowMilestone::isLibere);
+        if (toutRegle) {
+            t.setStatut(EscrowStatus.COMPLETED);
+        } else if (unVersement) {
+            t.setStatut(EscrowStatus.PARTIAL_RELEASE);
+        }
         t.setUpdatedAt(Instant.now());
         if (t.getStatut() == EscrowStatus.COMPLETED) {
+            Projet projet = t.getProjet();
+            projet.setStatut(ProjetStatus.TERMINE);
+            projetRepository.save(projet);
             notificationService.notifier(t.getPayeur(), "Chantier terminé",
-                    "Tous les jalons de \"" + t.getProjet().getTitre() + "\" sont validés. Pensez a noter le prestataire.");
+                    "Votre chantier " + projet.getTitre() + " est terminé. Donnez votre avis sur "
+                            + Fiches.nom(t.getBeneficiaire()) + " : il aidera d'autres clients.", "/chantiers/" + t.getId());
         }
         return escrowTransactionRepository.save(t);
     }
 
-    private void crediterTranche(EscrowTransaction t, EscrowMilestone milestone) {
-        if (milestone.isLibere()) {
+    /** Verse l'etape, moins ce qui a ete rembourse au client par une mediation (partage). */
+    void crediterTranche(EscrowTransaction t, EscrowMilestone milestone) {
+        long rembourse = milestone.getRembourseFcfa() != null ? milestone.getRembourseFcfa() : 0L;
+        crediterTranche(t, milestone, milestone.getMontantFcfa() - rembourse);
+    }
+
+    /**
+     * Verse {@code montant} (avant commission) au prestataire pour cette etape. Sans le badge
+     * "Identite verifiee", l'etape reste validee mais le versement attend (RG-09).
+     */
+    void crediterTranche(EscrowTransaction t, EscrowMilestone milestone, long montant) {
+        if (milestone.isLibere() || !milestone.isDepose()) {
             return;
         }
-        long commission = calculerCommission(milestone.getMontantFcfa(), t.getNiveauCommission());
-        long net = milestone.getMontantFcfa() - commission;
+        User beneficiaire = t.getBeneficiaire();
+        if (!Fiches.identiteVerifiee(beneficiaire)) {
+            if (!milestone.isVersementEnAttente()) {
+                milestone.setVersementEnAttente(true);
+                notificationService.notifier(beneficiaire, "Versement en attente",
+                        "Étape " + numero(milestone) + " validée. Le versement partira dès que votre pièce d'identité sera validée.",
+                        "/compte/kyc");
+            }
+            return;
+        }
+        milestone.setVersementEnAttente(false);
+        long commission = calculerCommission(montant, t.getNiveauCommission());
+        long net = montant - commission;
 
         milestone.setCommissionFcfa(commission);
         milestone.setMontantNetFcfa(net);
         milestone.setLibere(true);
         milestone.setLibereLe(Instant.now());
 
-        t.setMontantLibereFcfa(t.getMontantLibereFcfa() + milestone.getMontantFcfa());
+        t.setMontantLibereFcfa(t.getMontantLibereFcfa() + montant);
 
-        User beneficiaire = t.getBeneficiaire();
         beneficiaire.setWalletBalance(beneficiaire.getWalletBalance() + net);
         userRepository.save(beneficiaire);
 
-        notificationService.notifier(beneficiaire, "Fonds libérés",
-                net + " FCFA crédités sur votre solde Gida Jari (commission " + commission + " FCFA).");
+        notificationService.notifier(beneficiaire, "Étape versée",
+                "Étape " + numero(milestone) + " validée : " + net + " FCFA vous sont versés (commission Gida Jari "
+                        + commission + " FCFA).", "/chantiers/" + t.getId());
+    }
+
+    private static Integer numero(EscrowMilestone m) {
+        return m.getJalon() != null ? m.getJalon().getOrdre() : null;
+    }
+
+    /** RG-09 : a la validation de la piece d'identite, les versements retenus partent. */
+    @org.springframework.context.event.EventListener
+    @Transactional
+    public void surVerificationAccordee(KYCService.VerificationAccordee e) {
+        if (e.niveau().ordinal() < KycLevel.NIVEAU_3_PIECE_IDENTITE.ordinal()) {
+            return;
+        }
+        for (EscrowTransaction t : escrowTransactionRepository.findByBeneficiaireIdOrderByCreatedAtDesc(e.userId())) {
+            boolean change = false;
+            for (EscrowMilestone m : t.getMilestones()) {
+                if (m.isVersementEnAttente() && !m.isLibere()) {
+                    crediterTranche(t, m);
+                    change = true;
+                }
+            }
+            if (change) {
+                mettreAJourAvancement(t);
+            }
+        }
     }
 
     /** Commission plateforme selon le niveau (Standard 2% / Premium 1.5% / Pro 1%). */

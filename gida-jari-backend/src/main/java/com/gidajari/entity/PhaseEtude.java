@@ -33,4 +33,6 @@ public class PhaseEtude {
     private String description;
 
     private Long montantFcfa;
+
+    private Integer dureeJours;
 }

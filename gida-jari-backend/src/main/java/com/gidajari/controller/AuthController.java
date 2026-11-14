@@ -302,7 +302,7 @@ public class AuthController {
         if (user == null) {
             return ResponseEntity.status(401).body(Map.of(
                 "erreur", "IDENTIFIANTS_INVALIDES",
-                "message", "Email/téléphone ou mot de passe incorrect"
+                "message", "Numéro ou mot de passe incorrect."
             ));
         }
 
@@ -311,7 +311,7 @@ public class AuthController {
             !passwordEncoder.matches(dto.password(), user.getPasswordHash())) {
             return ResponseEntity.status(401).body(Map.of(
                 "erreur", "IDENTIFIANTS_INVALIDES",
-                "message", "Email/téléphone ou mot de passe incorrect"
+                "message", "Numéro ou mot de passe incorrect."
             ));
         }
 

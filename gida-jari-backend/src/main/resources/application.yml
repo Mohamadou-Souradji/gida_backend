@@ -96,6 +96,22 @@ gida-jari:
     base-url: ${GJ_SMS_URL:https://CHANGE_ME}
     api-key: ${GJ_SMS_API_KEY:CHANGE_ME}
 
+  # Mode demonstration (D-04) : tant que le paiement n'est pas branche, "Simuler le depot"
+  # et bandeau "Demonstration : aucun argent reel". Mettre false en production.
+  demo:
+    actif: ${GJ_DEMO_MODE:true}
+    # true : tous les comptes peuvent simuler un depot (beta) ; false : seulement les comptes de test
+    tous-les-comptes: ${GJ_DEMO_TOUS_COMPTES:true}
+
+  # Devis (RG-14, RG-17) - valeurs "a confirmer" du dossier de mise a jour
+  devis:
+    validite-jours: ${GJ_DEVIS_VALIDITE_JOURS:30}
+    delai-confirmation-heures: ${GJ_DEVIS_DELAI_CONFIRMATION_H:48}
+
+  # Reclamations (D-06) : delai de mediation annonce aux deux parties
+  reclamation:
+    delai-mediation-heures: ${GJ_MEDIATION_DELAI_H:72}
+
   # Paiements Mobile Money (Airtel Money, Moov Money, Zamani Cash, Nita, Amana).
   #  - simulation : collecte et versement confirmes immediatement (developpement, demo).
   #  - operateur  : la collecte reste PENDING_PAYMENT jusqu'au callback de l'operateur

@@ -37,6 +37,14 @@ public class CatalogProduit {
     private Integer stockDisponible;
     private boolean actif = true;
 
+    private String photoUrl;
+
+    /** "Disponible" ou "en rupture" pour l'acheteur (PA-9). */
+    @JsonProperty("disponible")
+    public boolean estDisponible() {
+        return actif && (stockDisponible == null || stockDisponible > 0);
+    }
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 }

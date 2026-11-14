@@ -12,4 +12,8 @@ public interface PropositionEtudeRepository extends JpaRepository<PropositionEtu
     List<PropositionEtude> findByExpertIdOrderByCreatedAtDesc(String expertId);
     List<PropositionEtude> findByProjetId(String projetId);
     List<PropositionEtude> findByProjet_Client_IdOrderByCreatedAtDesc(String clientId);
+    java.util.Optional<PropositionEtude> findByCleEnvoi(String cleEnvoi);
+    List<PropositionEtude> findByProjetIdAndExpertIdAndStatutIn(String projetId, String expertId,
+                                                                java.util.Collection<com.gidajari.entity.enums.PropositionEtudeStatus> statuts);
+    List<PropositionEtude> findByProjetIdAndStatut(String projetId, com.gidajari.entity.enums.PropositionEtudeStatus statut);
 }

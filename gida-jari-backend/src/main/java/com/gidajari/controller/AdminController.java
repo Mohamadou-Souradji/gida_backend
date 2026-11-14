@@ -1,5 +1,12 @@
 package com.gidajari.controller;
 
+import com.gidajari.dto.Requetes.DecisionReclamationRequest;
+import com.gidajari.entity.User;
+import com.gidajari.repository.UserRepository;
+import com.gidajari.service.ReclamationService;
+import com.gidajari.service.exception.RessourceIntrouvableException;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.gidajari.dto.AdminVues.*;
 import com.gidajari.dto.Requetes.KycDecisionRequest;
 import com.gidajari.dto.Requetes.ResolutionLitigeRequest;
@@ -50,6 +57,8 @@ public class AdminController {
     private final AdminJournalService journal;
     private final AdminPilotageService pilotage;
     private final CurrentUserProvider currentUserProvider;
+    private final ReclamationService reclamationService;
+    private final UserRepository userRepository;
 
     /** Role de la session et actions permises (le frontend adapte ses menus). */
     @GetMapping("/moi")
@@ -61,6 +70,7 @@ public class AdminController {
         }
         if ("SUPER_ADMIN".equals(role) || "GESTIONNAIRE_FINANCES".equals(role)) {
             permissions.add("LITIGES_TRANCHER");
+            permissions.add("RECLAMATIONS_DECIDER");
             permissions.add("FINANCES_EXPORTER");
         }
         if ("SUPER_ADMIN".equals(role)) {
@@ -181,6 +191,43 @@ public class AdminController {
     @PatchMapping("/litiges/{transactionId}/resoudre")
     public EscrowTransaction resoudre(@PathVariable String transactionId, @Valid @RequestBody ResolutionLitigeRequest req) {
         return escrowService.resoudreLitige(transactionId, req.resolution(), currentUserProvider.getCurrentUser(), req.commentaire());
+    }
+
+    // ---------------------------------------------------------------- reclamations par etape (RG-28 a RG-30)
+
+    @GetMapping("/reclamations")
+    @Transactional(readOnly = true)
+    public List<ReclamationService.ReclamationVue> reclamations() {
+        return reclamationService.enCours(currentUserProvider.getCurrentUser());
+    }
+
+    /** L'equipe prend la reclamation : OUVERTE -> EN_MEDIATION. */
+    @PostMapping("/reclamations/{id}/prendre-en-charge")
+    public ReclamationService.ReclamationVue prendreEnCharge(@PathVariable String id) {
+        return reclamationService.prendreEnCharge(id, currentUserProvider.getCurrentUser());
+    }
+
+    /** Decision ecrite visible des deux parties : VERSER, REMBOURSER, PARTAGER, REPRENDRE. */
+    @PreAuthorize(FINANCES)
+    @PostMapping("/reclamations/{id}/decider")
+    public ReclamationService.ReclamationVue deciderReclamation(@PathVariable String id,
+                                                                @Valid @RequestBody DecisionReclamationRequest req) {
+        return reclamationService.decider(id, currentUserProvider.getCurrentUser(), req.decision(), req.texte(),
+                req.montantPrestataireFcfa());
+    }
+
+    // ---------------------------------------------------------------- comptes de test (D-04)
+
+    /** Marque un compte comme "compte de test" : il peut utiliser "Simuler le depot". */
+    @PreAuthorize("hasRole('ADMIN_SUPER_ADMIN')")
+    @PatchMapping("/utilisateurs/{id}/compte-test")
+    @Transactional
+    public java.util.Map<String, Object> compteTest(@PathVariable String id, @RequestParam boolean actif) {
+        User u = userRepository.findById(id).orElseThrow(() -> new RessourceIntrouvableException("Utilisateur introuvable"));
+        u.setCompteTest(actif);
+        userRepository.save(u);
+        journal.journaliser(currentUserProvider.getCurrentUser(), "COMPTE_TEST", "User", id, String.valueOf(actif));
+        return java.util.Map.of("id", id, "compteTest", actif);
     }
 
     // ---------------------------------------------------------------- journal

@@ -39,13 +39,16 @@ public abstract class User {
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
 
-    /** Jamais expose dans les profils publics (anti-contournement : les echanges passent par la plateforme). */
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    /**
+     * Jamais expose dans les profils publics (RG-34, D-05) : visible seulement dans "Mon compte"
+     * (/api/compte) et, apres l'acceptation d'un devis, via /api/chantiers/{id}/contacts.
+     */
+    @JsonIgnore
     @Column(name = "phone", nullable = false, unique = true, length = 20)
     private String phone;
 
     /** Recoit le code de connexion. Jamais expose dans les profils publics, comme le telephone. */
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @JsonIgnore
     @Column(name = "email", unique = true, length = 160)
     private String email;
 
@@ -72,6 +75,11 @@ public abstract class User {
 
     @Column(name = "profile_score")
     private Double profileScore = 0.0;
+
+    /** Compte de test : peut utiliser "Simuler le depot" en mode demonstration (D-04). */
+    @JsonIgnore
+    @Column(name = "compte_test", nullable = false)
+    private boolean compteTest = false;
 
     @Column(name = "actif", nullable = false)
     private boolean actif = true;

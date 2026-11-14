@@ -74,6 +74,32 @@ public class EscrowTransaction {
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private User litigeOuvertPar;
 
+    /** Devis confirme dont ce chantier est issu (RG-18). */
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "devis_id")
+    private Devis devis;
+
+    /** Ingenieur rattache par une phase "Suivi de chantier" acceptee (D-07) : donne un avis, ne valide pas. */
+    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ingenieur_suivi_id")
+    private User ingenieurSuivi;
+
+    /** Delai annonce dans le devis. */
+    private String delai;
+
+    /** Total rembourse au client par decision de mediation. */
+    @Column(name = "montant_rembourse_fcfa", nullable = false)
+    private Long montantRembourseFcfa = 0L;
+
+    /** Argent reellement depose (ou simule en demonstration) : seul compteur "argent securise" (RG-23). */
+    @com.fasterxml.jackson.annotation.JsonProperty("montantDeposeFcfa")
+    public long montantDeposeFcfa() {
+        return milestones.stream().filter(EscrowMilestone::isDepose)
+                .mapToLong(m -> m.getMontantFcfa() == null ? 0 : m.getMontantFcfa()).sum();
+    }
+
     @OneToMany(mappedBy = "escrowTransaction", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<EscrowMilestone> milestones = new ArrayList<>();
 

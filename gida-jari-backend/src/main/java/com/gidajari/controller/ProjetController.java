@@ -18,10 +18,11 @@ public class ProjetController {
     private final ProjetService projetService;
     private final CurrentUserProvider currentUserProvider;
 
-    /** Projets publies sans prestataire engage. */
+    /** Projets publies sans prestataire, filtres facultatifs : type de travaux, zone (RG-13, RG-40). */
     @GetMapping("/ouverts")
-    public List<Projet> projetsOuverts() {
-        return projetService.projetsOuverts();
+    public List<Projet> projetsOuverts(@RequestParam(required = false) String type,
+                                       @RequestParam(required = false) String zone) {
+        return projetService.projetsOuverts(type, zone);
     }
 
     @GetMapping("/{id}")

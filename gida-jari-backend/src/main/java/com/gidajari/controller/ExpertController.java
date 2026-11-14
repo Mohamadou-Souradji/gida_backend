@@ -13,6 +13,7 @@ import com.gidajari.repository.PropositionEtudeRepository;
 import com.gidajari.security.CurrentUserProvider;
 import com.gidajari.service.KYCService;
 import com.gidajari.service.NotificationService;
+import com.gidajari.service.PropositionService;
 import com.gidajari.service.exception.RessourceIntrouvableException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ public class ExpertController {
     private final CurrentUserProvider currentUserProvider;
     private final KYCService kycService;
     private final NotificationService notificationService;
+    private final PropositionService propositionService;
 
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
@@ -84,54 +86,24 @@ public class ExpertController {
         return expertRepository.save(existant);
     }
 
-    /** Cree une proposition d'etude (brouillon) decoupee en phases, pour un projet publie. */
+    /**
+     * Cree une proposition d'etudes (brouillon) decoupee en phases : montant et duree par phase,
+     * delai global. cleEnvoi : un double appui ne cree qu'une proposition (RG-20).
+     */
     @PostMapping("/propositions")
-    @Transactional
     public PropositionEtude creerProposition(@Valid @RequestBody PropositionRequest req) {
-        IngenieurArchitecte expert = getProfil(currentUserProvider.getCurrentUserId());
-        Projet projet = projetRepository.findById(req.projetId())
-                .orElseThrow(() -> new RessourceIntrouvableException("Projet introuvable"));
-        if (!projet.isPublie()) {
-            throw new IllegalStateException("Le projet n'est pas publié");
-        }
-        PropositionEtude p = new PropositionEtude();
-        p.setExpert(expert);
-        p.setProjet(projet);
-        p.setTitre(req.titre());
-        p.setDescription(req.description());
-        p.setStatut(PropositionEtudeStatus.BROUILLON);
-        int ordre = 0;
-        long total = 0;
-        for (var phaseReq : req.phases()) {
-            PhaseEtude phase = new PhaseEtude();
-            phase.setProposition(p);
-            phase.setOrdre(++ordre);
-            phase.setLibelle(phaseReq.libelle());
-            phase.setDescription(phaseReq.description());
-            phase.setMontantFcfa(phaseReq.montantFcfa());
-            p.getPhases().add(phase);
-            total += phaseReq.montantFcfa();
-        }
-        p.setMontantTotalFcfa(total);
-        return propositionRepository.save(p);
+        return propositionService.creer(currentUserProvider.getCurrentUserId(), req);
     }
 
-    /** Envoie une proposition d'etude au client du projet (mise en relation : KYC niveau 2 requis). */
+    /** Envoie la proposition au client (idempotent : un second appui ne renvoie rien de plus). */
     @PostMapping("/propositions/{id}/envoyer")
-    @Transactional
     public PropositionEtude envoyerProposition(@PathVariable String id) {
-        PropositionEtude p = propositionRepository.findById(id)
-                .orElseThrow(() -> new RessourceIntrouvableException("Proposition introuvable"));
-        currentUserProvider.exigerProprietaire(p.getExpert().getId());
-        kycService.exigerNiveau(p.getExpert(), KycLevel.NIVEAU_2_IDENTITE_DECLAREE);
-        if (p.getStatut() != PropositionEtudeStatus.BROUILLON) {
-            throw new IllegalStateException("Proposition déjà envoyee");
-        }
-        p.setStatut(PropositionEtudeStatus.ENVOYEE);
-        p.setEnvoyeeLe(Instant.now());
-        notificationService.notifier(p.getProjet().getClient(), "Proposition d'étude",
-                "Vous avez reçu une proposition d'étude pour \"" + p.getProjet().getTitre() + "\".");
-        return propositionRepository.save(p);
+        return propositionService.envoyer(id, currentUserProvider.getCurrentUser());
+    }
+
+    @PostMapping("/propositions/{id}/retirer")
+    public PropositionEtude retirerProposition(@PathVariable String id) {
+        return propositionService.retirer(id, currentUserProvider.getCurrentUser());
     }
 
     /** Mes propositions d'etudes (expert CONNECTE). */

@@ -26,6 +26,15 @@ public class NotificationService {
 
     @Transactional
     public void notifier(User destinataire, String titre, String contenu) {
+        notifier(destinataire, titre, contenu, null);
+    }
+
+    /**
+     * Une notification par evenement, en phrase simple, qui ouvre l'ecran indique (RG-35, C7).
+     * {@code lien} est un chemin d'ecran du frontend, ex. "/chantiers/{id}".
+     */
+    @Transactional
+    public void notifier(User destinataire, String titre, String contenu, String lien) {
         if (destinataire == null) {
             return;
         }
@@ -36,6 +45,7 @@ public class NotificationService {
         log.setTitre(titre);
         log.setContenu(contenu);
         log.setEnvoyeAvecSucces(envoye);
+        log.setLien(lien);
         notificationRepository.save(log);
     }
 

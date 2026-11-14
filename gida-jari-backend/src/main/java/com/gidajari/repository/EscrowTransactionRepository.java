@@ -21,6 +21,11 @@ public interface EscrowTransactionRepository extends JpaRepository<EscrowTransac
     List<EscrowTransaction> findByStatutOrderByUpdatedAtAsc(com.gidajari.entity.enums.EscrowStatus statut);
     Optional<EscrowTransaction> findByReferencePaiement(String referencePaiement);
 
+    /** "Mes chantiers" (RG-40) : client, prestataire ou ingenieur rattache, filtre cote serveur. */
+    @Query("select t from EscrowTransaction t left join t.ingenieurSuivi i "
+            + "where t.payeur.id = :u or t.beneficiaire.id = :u or i.id = :u order by t.createdAt desc")
+    List<EscrowTransaction> chantiersDe(@Param("u") String userId);
+
     // --- Back-office
     @Query("select t.statut, count(t), coalesce(sum(t.montantTotalFcfa), 0), coalesce(sum(t.montantLibereFcfa), 0) "
             + "from EscrowTransaction t group by t.statut")

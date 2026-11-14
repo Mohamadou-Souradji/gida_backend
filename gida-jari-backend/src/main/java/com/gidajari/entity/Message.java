@@ -39,4 +39,15 @@ public class Message {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    /** Nom affiche dans la bulle (RG-32). */
+    @JsonProperty("expediteurNom")
+    public String nomExpediteur() {
+        return com.gidajari.dto.Fiches.nom(expediteur);
+    }
+
+    @JsonProperty("conversationId")
+    public String idConversation() {
+        return conversation != null ? conversation.getId() : null;
+    }
 }

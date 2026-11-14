@@ -1,5 +1,11 @@
 package com.gidajari.controller;
 
+import com.gidajari.dto.Requetes.DemandeDevisRequest;
+import com.gidajari.dto.Requetes.DepotRequest;
+import com.gidajari.dto.Requetes.ProjetModificationRequest;
+import com.gidajari.entity.Conversation;
+import com.gidajari.service.PropositionService;
+
 import com.gidajari.dto.Requetes.EngagementRequest;
 import com.gidajari.dto.Requetes.JalonRequest;
 import com.gidajari.dto.Requetes.MotifRequest;
@@ -52,6 +58,7 @@ public class ClientController {
     private final KYCService kycService;
     private final PropositionEtudeRepository propositionRepository;
     private final NotificationService notificationService;
+    private final PropositionService propositionService;
 
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
@@ -99,7 +106,28 @@ public class ClientController {
         return projetService.publier(projetId, currentUserProvider.getCurrentUser());
     }
 
-    /** Definition des jalons techniques d'un projet (un ou plusieurs a la fois). */
+    /** Bouton "Modifier" (RG-12) : tant qu'aucun devis n'est accepte. */
+    @PutMapping("/projets/{projetId}")
+    public Projet modifierProjet(@PathVariable String projetId, @Valid @RequestBody ProjetModificationRequest req) {
+        return projetService.modifier(projetId, currentUserProvider.getCurrentUser(), req);
+    }
+
+    /** "Retirer le projet" (statut Retire), seulement avant tout chantier. */
+    @PostMapping("/projets/{projetId}/retirer")
+    public Projet retirerProjet(@PathVariable String projetId) {
+        return projetService.retirer(projetId, currentUserProvider.getCurrentUser());
+    }
+
+    /**
+     * "Demander un devis" a un professionnel sur un de ses projets (RG-45) : refuse s'il est
+     * indisponible (RG-46). Renvoie la conversation ouverte avec lui pour ce projet.
+     */
+    @PostMapping("/projets/{projetId}/demander-devis")
+    public Conversation demanderDevis(@PathVariable String projetId, @Valid @RequestBody DemandeDevisRequest req) {
+        return projetService.demanderDevis(projetId, currentUserProvider.getCurrentUser(), req.prestataireId(), req.message());
+    }
+
+    /** Definition des jalons techniques (ancien parcours, facultatif : les etapes viennent du devis). */
     @PostMapping("/projets/{projetId}/jalons")
     public List<Jalon> definirJalons(@PathVariable String projetId, @Valid @RequestBody List<JalonRequest> jalons) {
         return projetService.ajouterJalons(projetId, currentUserProvider.getCurrentUser(), jalons);
@@ -113,10 +141,23 @@ public class ClientController {
 
     // ----- Sequestre (escrow) -----
 
-    /** Engage un artisan ou une entreprise BTP : cree le sequestre (DRAFT). */
+    /**
+     * Ancien "Engager" : supprime (D-01). Un chantier nait toujours d'un devis accepte par le client
+     * puis confirme par le prestataire : POST /api/devis/{id}/accepter.
+     */
     @PostMapping("/projets/{projetId}/engager")
-    public EscrowTransaction engager(@PathVariable String projetId, @Valid @RequestBody EngagementRequest req) {
-        return escrowService.engager(projetId, currentUserProvider.getCurrentUser(), req.beneficiaireId(), req.niveauCommission());
+    public EscrowTransaction engager(@PathVariable String projetId, @RequestBody(required = false) Object ignore) {
+        throw new IllegalStateException("« Engager » n'existe plus : demandez un devis, puis acceptez-le "
+                + "(le prestataire confirme ensuite).");
+    }
+
+    /**
+     * Mode demonstration (RG-21, RG-23) : "Simuler le depot" de l'etape suivante, ou de tout le
+     * chantier (toutesLesEtapes = true). Reserve aux comptes de test, sans argent reel.
+     */
+    @PostMapping("/escrow/{transactionId}/simuler-depot")
+    public EscrowTransaction simulerDepot(@PathVariable String transactionId, @RequestBody(required = false) DepotRequest req) {
+        return escrowService.simulerDepot(transactionId, currentUserProvider.getCurrentUser(), req != null && req.toutesLesEtapes());
     }
 
     /** Paiement Mobile Money vers le compte de sequestre (regle n1). */
@@ -139,29 +180,17 @@ public class ClientController {
 
     @GetMapping("/propositions")
     public List<PropositionEtude> propositionsRecues() {
-        return propositionRepository.findByProjet_Client_IdOrderByCreatedAtDesc(currentUserProvider.getCurrentUserId())
-                .stream().filter(p -> p.getStatut() != PropositionEtudeStatus.BROUILLON).toList();
+        return propositionService.recuesParLeClient(currentUserProvider.getCurrentUserId());
     }
 
+    /** "Accepter" ou "Refuser" une proposition d'etudes, avec notification a l'ingenieur (RG-19). */
     @PatchMapping("/propositions/{id}/{decision}")
-    @Transactional
     public PropositionEtude deciderProposition(@PathVariable String id, @PathVariable String decision) {
-        PropositionEtude p = propositionRepository.findById(id)
-                .orElseThrow(() -> new RessourceIntrouvableException("Proposition introuvable"));
-        if (!p.getProjet().getClient().getId().equals(currentUserProvider.getCurrentUserId())) {
-            throw new AccesRefuseException("Cette proposition concerne le projet d'un autre client");
-        }
-        if (p.getStatut() != PropositionEtudeStatus.ENVOYEE) {
-            throw new IllegalStateException("Proposition déjà traitée (" + p.getStatut() + ")");
-        }
-        PropositionEtudeStatus statut = switch (decision) {
-            case "accepter" -> PropositionEtudeStatus.ACCEPTEE;
-            case "refuser" -> PropositionEtudeStatus.REFUSEE;
-            default -> throw new IllegalArgumentException("Decision attendue : accepter ou refuser");
-        };
-        p.setStatut(statut);
-        notificationService.notifier(p.getExpert(), "Proposition " + statut.name().toLowerCase(),
-                "Votre proposition \"" + p.getTitre() + "\" a été " + statut.name().toLowerCase() + " par le client.");
-        return propositionRepository.save(p);
+        return propositionService.decider(id, currentUserProvider.getCurrentUser(), decision);
+    }
+
+    @PostMapping("/propositions/{id}/{decision}")
+    public PropositionEtude deciderPropositionPost(@PathVariable String id, @PathVariable String decision) {
+        return deciderProposition(id, decision);
     }
 }

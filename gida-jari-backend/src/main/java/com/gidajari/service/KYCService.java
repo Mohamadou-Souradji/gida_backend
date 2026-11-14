@@ -42,6 +42,7 @@ public class KYCService {
     private final UserRepository userRepository;
     private final AdminJournalService journal;
     private final NotificationService notificationService;
+    private final org.springframework.context.ApplicationEventPublisher evenements;
 
     @Transactional
     public KYCSubmission soumettre(KYCSubmission submission) {
@@ -65,7 +66,8 @@ public class KYCService {
         elever(user, s.getNiveauVise());
         journal.journaliser(admin, "KYC_APPROUVE", "KYCSubmission", s.getId(),
                 "Niveau " + s.getNiveauVise() + " accordé à " + user.getPhone());
-        notificationService.notifier(user, "KYC validé", "Votre document a été accepté. Niveau : " + s.getNiveauVise());
+        notificationService.notifier(user, "Document validé", texteValidation(s.getNiveauVise()), "/compte");
+        evenements.publishEvent(new VerificationAccordee(user.getId(), s.getNiveauVise()));
         return kycSubmissionRepository.save(s);
     }
 
@@ -77,7 +79,8 @@ public class KYCService {
         s.setCommentaireValidation(commentaire);
         s.setTraiteLe(Instant.now());
         journal.journaliser(admin, "KYC_REJETE", "KYCSubmission", s.getId(), commentaire);
-        notificationService.notifier(s.getUser(), "KYC refusé", "Document refusé : " + commentaire);
+        notificationService.notifier(s.getUser(), "Document refusé",
+                "Votre document n'a pas pu être validé : " + commentaire + ". Vous pouvez en envoyer un autre.", "/compte/kyc");
         return kycSubmissionRepository.save(s);
     }
 
@@ -155,4 +158,18 @@ public class KYCService {
         }
         return s;
     }
+
+    /** Texte simple, sans code technique (AN-14, C7). */
+    static String texteValidation(KycLevel niveau) {
+        if (niveau.ordinal() >= KycLevel.NIVEAU_5_DOCUMENTS_PROFESSIONNELS.ordinal()) {
+            return "Vos documents professionnels sont validés. Vous avez le badge « Professionnel vérifié ».";
+        }
+        if (niveau.ordinal() >= KycLevel.NIVEAU_3_PIECE_IDENTITE.ordinal()) {
+            return "Votre pièce d'identité est validée. Vous avez le badge « Identité vérifiée ».";
+        }
+        return "Votre document est validé.";
+    }
+
+    /** Publie a l'approbation d'un document : libere les versements retenus (RG-09). */
+    public record VerificationAccordee(String userId, KycLevel niveau) {}
 }

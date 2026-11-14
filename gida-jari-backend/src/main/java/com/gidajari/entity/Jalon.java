@@ -50,6 +50,14 @@ public class Jalon {
     @Column(columnDefinition = "TEXT")
     private String commentaireClient;
 
+    /** Duree prevue de l'etape (reprise du devis). */
+    private Integer dureeJours;
+
+    /** Statut a retablir si la reclamation est retiree (RG-30). */
+    @JsonIgnore
+    @Enumerated(EnumType.STRING)
+    private JalonStatus statutAvantReclamation;
+
     private Instant soumisLe;
     private Instant valideLe;
 
@@ -60,5 +68,11 @@ public class Jalon {
     @JsonProperty("projetId")
     public String idDuProjet() {
         return projet != null ? projet.getId() : null;
+    }
+
+    /** false : afficher "Position non fournie" sur la preuve (RG-25). */
+    @com.fasterxml.jackson.annotation.JsonProperty("positionFournie")
+    public boolean positionFournie() {
+        return latitude != null && longitude != null;
     }
 }

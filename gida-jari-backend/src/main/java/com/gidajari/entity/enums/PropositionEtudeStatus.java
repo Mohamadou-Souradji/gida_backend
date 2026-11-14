@@ -5,5 +5,9 @@ public enum PropositionEtudeStatus {
     BROUILLON,
     ENVOYEE,
     ACCEPTEE,
-    REFUSEE
+    REFUSEE,
+    /** Remplacee par une nouvelle proposition du meme ingenieur sur le meme projet (RG-15, RG-19). */
+    REMPLACEE,
+    /** Retiree par l'ingenieur avant la decision du client. */
+    RETIREE
 }

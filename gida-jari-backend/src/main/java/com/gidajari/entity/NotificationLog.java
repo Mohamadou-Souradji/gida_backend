@@ -40,6 +40,10 @@ public class NotificationLog {
 
     private boolean lu = false;
 
+    /** Ecran a ouvrir au toucher de la notification (RG-35), ex. /chantiers/123. */
+    @Column(length = 200)
+    private String lien;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 }

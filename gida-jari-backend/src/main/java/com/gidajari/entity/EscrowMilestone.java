@@ -42,6 +42,20 @@ public class EscrowMilestone {
     private Long montantNetFcfa;
 
     private boolean libere = false;
+
+    /** L'argent de cette etape est depose chez Gida Jari ("Argent securise", RG-21). */
+    private boolean depose = false;
+    private Instant deposeLe;
+
+    /** Depot simule en mode demonstration (D-04) : aucun argent reel. */
+    private boolean depotSimule = false;
+
+    /** Etape validee mais versement retenu : le prestataire n'a pas encore le badge "Identite verifiee" (RG-09). */
+    private boolean versementEnAttente = false;
+
+    /** Part remboursee au client par decision de mediation. */
+    @Column(name = "rembourse_fcfa", nullable = false)
+    private Long rembourseFcfa = 0L;
     private Instant libereLe;
 
     @Column(name = "created_at", nullable = false, updatable = false)

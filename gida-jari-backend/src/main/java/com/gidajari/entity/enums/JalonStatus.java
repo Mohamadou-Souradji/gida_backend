@@ -9,5 +9,7 @@ public enum JalonStatus {
     SOUMIS,
     VALIDE,
     REJETE,
-    LITIGE
+    LITIGE,
+    /** Etape annulee par une decision de mediation (argent rembourse au client). */
+    ANNULE
 }
