@@ -79,7 +79,7 @@ public class AnnuaireController {
         String m = norm(metier), z = norm(zone);
         List<CartePrestataire> cartes = pros
                 .filter(User::isActif)
-                .map(u -> Fiches.carte(u, notationRepository.countByNotePourId(u.getId())))
+                .map(u -> Fiches.carte(u, notationRepository.countByNotePourIdAndMasqueFalse(u.getId())))
                 .filter(c -> m.isEmpty() || norm(c.metier()).contains(m))
                 .filter(c -> z.isEmpty() || c.zone() == null || norm(c.zone()).contains(z))
                 .filter(c -> !verifie || c.badges().contains(Fiches.IDENTITE_VERIFIEE))
@@ -101,7 +101,7 @@ public class AnnuaireController {
                 .contains(u.getProfileType()) || !u.isActif()) {
             throw new RessourceIntrouvableException("Professionnel introuvable");
         }
-        List<Notation> notes = notationRepository.findByNotePourIdOrderByCreatedAtDesc(id);
+        List<Notation> notes = notationRepository.findByNotePourIdAndMasqueFalseOrderByCreatedAtDesc(id);
         Object c = Hibernate.unproxy(u);
         String presentation = null;
         Long tarif = null;

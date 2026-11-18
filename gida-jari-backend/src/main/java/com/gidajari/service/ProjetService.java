@@ -177,7 +177,7 @@ public class ProjetService {
                 .contains(pro.getProfileType())) {
             throw new IllegalArgumentException("On demande un devis à un artisan, une entreprise ou un ingénieur");
         }
-        var carte = Fiches.carte(pro, notationRepository.countByNotePourId(pro.getId()));
+        var carte = Fiches.carte(pro, notationRepository.countByNotePourIdAndMasqueFalse(pro.getId()));
         if (!carte.peutRecevoirDemande()) {
             throw new IllegalStateException(carte.raisonIndisponible());
         }

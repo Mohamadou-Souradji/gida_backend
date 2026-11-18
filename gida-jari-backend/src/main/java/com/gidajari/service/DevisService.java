@@ -419,7 +419,7 @@ public class DevisService {
 
     public DevisVue vue(Devis d, User lecteur) {
         User p = d.getPrestataire();
-        long nombreAvis = notationRepository.countByNotePourId(p.getId());
+        long nombreAvis = notationRepository.countByNotePourIdAndMasqueFalse(p.getId());
         Double moyenne = nombreAvis > 0 ? p.getProfileScore() : null;
         long commission = d.getEtapes().stream()
                 .mapToLong(e -> escrowService.calculerCommission(e.getMontantFcfa(), NiveauCommission.STANDARD))

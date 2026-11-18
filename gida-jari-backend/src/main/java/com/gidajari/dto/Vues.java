@@ -16,7 +16,8 @@ public final class Vues {
     /** Informations du compte connecte (dont le solde, jamais expose publiquement). */
     public record CompteVue(String id, String phone, String email, String profileType, String kycLevel,
                             Long walletBalance, Double profileScore, String languePreferee,
-                            boolean admin, String adminRole, long notificationsNonLues) {}
+                            boolean admin, String adminRole, long notificationsNonLues,
+                            String nom, java.util.List<String> badges, long messagesNonLus) {}
 
     /**
      * Un devis tel que le client le compare (RG-16) et le recapitulatif avant "Accepter ce devis"

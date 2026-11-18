@@ -73,7 +73,7 @@ public final class AdminVues {
             List<Alerte> alertes, Instant genereLe) {}
 
     /** Etat d'avancement d'un projet, deduit de sa publication et de son sequestre. */
-    public enum EtatProjet { BROUILLON, PUBLIE, ATTENTE_PAIEMENT, EN_COURS, LITIGE, TERMINE }
+    public enum EtatProjet { BROUILLON, PUBLIE, ATTENTE_PAIEMENT, EN_COURS, LITIGE, TERMINE, RETIRE }
 
     public record ProjetLigne(String id, String titre, String localisation, String typeProjet,
                               Long budgetEstimeFcfa, Instant createdAt, EtatProjet etat,

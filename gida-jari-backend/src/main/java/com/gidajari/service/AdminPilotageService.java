@@ -205,6 +205,9 @@ public class AdminPilotageService {
     }
 
     static EtatProjet etat(Projet p, EscrowTransaction t) {
+        if (p.getStatut() == com.gidajari.entity.enums.ProjetStatus.RETIRE) {
+            return EtatProjet.RETIRE;
+        }
         if (t == null) {
             return p.isPublie() ? EtatProjet.PUBLIE : EtatProjet.BROUILLON;
         }

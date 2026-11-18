@@ -28,6 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final AdminEquipeService adminEquipeService;
+    private final com.gidajari.repository.UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -35,7 +36,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
 
         if (header != null && header.startsWith("Bearer ")) {
-            jwtTokenProvider.lireClaims(header.substring(7)).ifPresent(claims -> {
+            var lus = jwtTokenProvider.lireClaims(header.substring(7));
+            // Compte suspendu par l'administration : ses jetons deja emis ne servent plus.
+            if (lus.isPresent() && lus.get().getSubject() != null
+                    && userRepository.existsByIdAndActifFalse(lus.get().getSubject())) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("{\"erreur\":\"COMPTE_SUSPENDU\",\"message\":\"Votre compte est suspendu. "
+                        + "Contactez l'équipe Gida Jari.\"}");
+                return;
+            }
+            lus.ifPresent(claims -> {
                 List<GrantedAuthority> autorites = new ArrayList<>();
                 Object profil = claims.get("profileType");
                 if (profil != null) {

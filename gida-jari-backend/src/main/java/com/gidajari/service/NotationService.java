@@ -74,10 +74,7 @@ public class NotationService {
         n.setScoreGlobal(calculerScore(req.qualite(), req.delai(), req.communication(), req.respectBudget(), req.proprete()));
         Notation saved = notationRepository.save(n);
 
-        List<Notation> recues = notationRepository.findByNotePourIdOrderByCreatedAtDesc(notePour.getId());
-        double moyenne = recues.stream().mapToDouble(Notation::getScoreGlobal).average().orElse(0);
-        notePour.setProfileScore(Math.round(moyenne * 100) / 100.0);
-        userRepository.save(notePour);
+        recalculerScore(notePour);
         return saved;
     }
 
@@ -90,6 +87,15 @@ public class NotationService {
     }
 
     public List<Notation> notationsRecues(String userId) {
-        return notationRepository.findByNotePourIdOrderByCreatedAtDesc(userId);
+        return notationRepository.findByNotePourIdAndMasqueFalseOrderByCreatedAtDesc(userId);
+    }
+
+    /** Moyenne des avis visibles (un avis masque par la moderation ne compte plus). */
+    @Transactional
+    public void recalculerScore(User notePour) {
+        double moyenne = notationRepository.findByNotePourIdAndMasqueFalseOrderByCreatedAtDesc(notePour.getId()).stream()
+                .mapToDouble(Notation::getScoreGlobal).average().orElse(0);
+        notePour.setProfileScore(Math.round(moyenne * 100) / 100.0);
+        userRepository.save(notePour);
     }
 }

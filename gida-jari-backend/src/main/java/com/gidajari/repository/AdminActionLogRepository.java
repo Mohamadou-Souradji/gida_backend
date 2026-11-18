@@ -8,4 +8,5 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface AdminActionLogRepository extends JpaRepository<AdminActionLog, String> {
     List<AdminActionLog> findTop100ByOrderByCreatedAtDesc();
+    List<AdminActionLog> findTop50ByCibleIdOrderByCreatedAtDesc(String cibleId);
 }

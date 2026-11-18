@@ -24,6 +24,7 @@ public class CompteController {
     private final CurrentUserProvider currentUserProvider;
     private final CompteService compteService;
     private final NotificationService notificationService;
+    private final com.gidajari.repository.MessageRepository messageRepository;
 
     @GetMapping("/moi")
     public CompteVue moi() {
@@ -56,6 +57,7 @@ public class CompteController {
     private CompteVue vue(User u) {
         return new CompteVue(u.getId(), u.getPhone(), u.getEmail(), u.getProfileType() != null ? u.getProfileType().name() : null,
                 u.getKycLevel().name(), u.getWalletBalance(), u.getProfileScore(), u.getLanguePreferee(),
-                currentUserProvider.estAdmin(), currentUserProvider.roleAdmin(), notificationService.nombreNonLues(u.getId()));
+                currentUserProvider.estAdmin(), currentUserProvider.roleAdmin(), notificationService.nombreNonLues(u.getId()),
+                com.gidajari.dto.Fiches.nom(u), com.gidajari.dto.Fiches.badges(u), messageRepository.nonLusPour(u.getId()));
     }
 }

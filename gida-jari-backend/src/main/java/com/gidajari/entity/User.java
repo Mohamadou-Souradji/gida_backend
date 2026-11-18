@@ -81,6 +81,15 @@ public abstract class User {
     @Column(name = "compte_test", nullable = false)
     private boolean compteTest = false;
 
+    /** Motif ecrit par l'administration quand le compte est suspendu (actif = false). */
+    @JsonIgnore
+    @Column(name = "motif_suspension", columnDefinition = "TEXT")
+    private String motifSuspension;
+
+    @JsonIgnore
+    @Column(name = "suspendu_le")
+    private java.time.Instant suspenduLe;
+
     @Column(name = "actif", nullable = false)
     private boolean actif = true;
 

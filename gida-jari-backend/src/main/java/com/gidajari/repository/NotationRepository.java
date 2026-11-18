@@ -9,6 +9,10 @@ import org.springframework.stereotype.Repository;
 public interface NotationRepository extends JpaRepository<Notation, String> {
     List<Notation> findByNotePourIdOrderByCreatedAtDesc(String notePourId);
     long countByNotePourId(String notePourId);
+    long countByNotePourIdAndMasqueFalse(String notePourId);
+    List<Notation> findByNotePourIdAndMasqueFalseOrderByCreatedAtDesc(String notePourId);
+    List<Notation> findByNoteParIdOrderByCreatedAtDesc(String noteParId);
+    List<Notation> findAllByOrderByCreatedAtDesc();
 
     boolean existsByProjetIdAndNoteParIdAndNotePourId(String projetId, String noteParId, String notePourId);
 }

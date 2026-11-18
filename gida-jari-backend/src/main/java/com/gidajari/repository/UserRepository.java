@@ -27,6 +27,9 @@ public interface UserRepository extends JpaRepository<User, String> {
 
     long countByActifFalse();
 
+    /** Compte suspendu : ses jetons deja emis sont refuses a chaque requete. */
+    boolean existsByIdAndActifFalse(String id);
+
     @Query("select u.createdAt from User u where u.createdAt >= :depuis")
     List<Instant> datesInscriptionDepuis(@Param("depuis") Instant depuis);
 }

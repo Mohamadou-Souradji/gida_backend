@@ -50,6 +50,14 @@ public class Notation {
     @Column(columnDefinition = "TEXT")
     private String commentaire;
 
+    /** Avis masque par la moderation : n'apparait plus et ne compte plus dans la note. */
+    @JsonIgnore
+    private boolean masque = false;
+
+    @JsonIgnore
+    @Column(name = "motif_masquage", columnDefinition = "TEXT")
+    private String motifMasquage;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 }

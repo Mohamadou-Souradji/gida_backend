@@ -73,7 +73,16 @@ public class AdminController {
             permissions.add("RECLAMATIONS_DECIDER");
             permissions.add("FINANCES_EXPORTER");
         }
+        if ("SUPER_ADMIN".equals(role) || "GESTIONNAIRE_FINANCES".equals(role)) {
+            permissions.add("CHANTIERS_ANNULER");
+            permissions.add("CONVERSATIONS_LIRE");
+        }
+        if ("SUPER_ADMIN".equals(role) || "OPERATEUR_KYC".equals(role)) {
+            permissions.add("VERIFICATION_MODIFIER");
+        }
         if ("SUPER_ADMIN".equals(role)) {
+            permissions.add("COMPTES_GERER");
+            permissions.add("CONTENU_MODERER");
             permissions.add("EQUIPE_GERER");
         }
         return new MoiAdmin(role, permissions);
