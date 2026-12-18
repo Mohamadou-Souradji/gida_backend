@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -41,7 +42,7 @@ public final class Requetes {
             String localisation,
             @Size(max = 120) String ville,
             @Size(max = 120) String quartier,
-            @Size(max = 80) String delaiSouhaite,
+            @NotBlank(message = "Indiquez le délai souhaité") @Size(max = 80) String delaiSouhaite,
             Long budgetEstimeFcfa,
             @Size(max = 6, message = "6 photos au maximum") List<@NotBlank String> photos,
             @Valid List<JalonRequest> jalons) {}
@@ -77,7 +78,9 @@ public final class Requetes {
                                @Size(max = 4000) String nonCompris,
                                @Size(max = 2000) String message,
                                @Min(1) @Max(90) Integer validiteJours,
-                               @Size(max = 80) String cleEnvoi) {}
+                               @Size(max = 80) String cleEnvoi,
+                               @PositiveOrZero Long avanceMateriauxFcfa,
+                               @PositiveOrZero Long avanceMainOeuvreFcfa) {}
 
     /** Mode demonstration : deposer l'etape suivante ou tout le chantier (RG-21). */
     public record DepotRequest(boolean toutesLesEtapes) {}

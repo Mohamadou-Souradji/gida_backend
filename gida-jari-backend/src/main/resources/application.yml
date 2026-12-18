@@ -68,8 +68,11 @@ gida-jari:
   otp:
     longueur: 6
     expiration-minutes: 5
-    tentatives-max: 5
-    demandes-max-par-10-minutes: 3
+    # AC-03 : 3 essais, blocage de 15 min ; 3 demandes par heure ; renvoi apres 60 s.
+    tentatives-max: ${GJ_OTP_TENTATIVES:3}
+    blocage-minutes: ${GJ_OTP_BLOCAGE_MIN:15}
+    demandes-max-par-heure: ${GJ_OTP_DEMANDES_HEURE:3}
+    delai-renvoi-secondes: ${GJ_OTP_DELAI_RENVOI_S:60}
     # Canal du code de connexion : email (par defaut) ou sms.
     canal: ${GJ_OTP_CANAL:email}
 
@@ -107,6 +110,17 @@ gida-jari:
   devis:
     validite-jours: ${GJ_DEVIS_VALIDITE_JOURS:30}
     delai-confirmation-heures: ${GJ_DEVIS_DELAI_CONFIRMATION_H:48}
+
+  # Avance de demarrage (plan du 7/12/2026, R-07) : plafond selon le niveau du prestataire.
+  # Professionnel confirme = au moins N chantiers termines et une note moyenne >= note.
+  # delai-demarrage-jours : delai inscrit au contrat pour prouver le demarrage (decision du fondateur en attente).
+  avance:
+    identite-pct: ${GJ_AVANCE_IDENTITE_PCT:20}
+    documents-pct: ${GJ_AVANCE_DOCUMENTS_PCT:25}
+    confirme-pct: ${GJ_AVANCE_CONFIRME_PCT:30}
+    confirme-chantiers: ${GJ_AVANCE_CONFIRME_CHANTIERS:2}
+    confirme-note: ${GJ_AVANCE_CONFIRME_NOTE:4.0}
+    delai-demarrage-jours: ${GJ_AVANCE_DELAI_DEMARRAGE_J:7}
 
   # Reclamations (D-06) : delai de mediation annonce aux deux parties
   reclamation:

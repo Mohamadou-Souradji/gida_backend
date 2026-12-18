@@ -56,6 +56,7 @@ public class AuthController {
     private final AdminEquipeService adminEquipeService;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
+    private final com.gidajari.service.DocumentsService documentsService;
 
     /**
      * Étape 1 - Demande d'envoi du code OTP par email.
@@ -194,6 +195,11 @@ public class AuthController {
         // Définir les informations de base communes
         definirInfosBase(user, dto.nom(), dto.prenom(), dto.adresse());
         
+        if (dto.cgVersionAcceptee() != null && !dto.cgVersionAcceptee().isBlank()
+                && dto.cgVersionAcceptee().equals(documentsService.courantes().getVersion())) {
+            user.setCgVersion(dto.cgVersionAcceptee());
+            user.setCgAccepteesLe(java.time.Instant.now());
+        }
         user = userRepository.save(user);
         
         // Élever au niveau KYC 1
@@ -569,6 +575,13 @@ public class AuthController {
             artisan.setNom(nom);
             artisan.setPrenom(prenom);
             // L'adresse n'existe pas pour Artisan, on l'ignore
+        }
+        if (user instanceof EntrepriseBTP || user instanceof FournisseurMateriaux || user instanceof ONGInstitution) {
+            // A13 : la raison sociale remplacera ce nom dans le profil ; la personne reste connue.
+            user.setNomResponsable((prenom + " " + nom).trim());
+        }
+        if (user instanceof ClientParticulier || user instanceof Artisan) {
+            return;
         } else if (user instanceof EntrepriseBTP entreprise) {
             // Pour les entreprises, on stocke nom+prenom dans nomCommercial temporairement
             entreprise.setNomCommercial(nom + " " + prenom);

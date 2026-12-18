@@ -59,6 +59,26 @@ public class FileStorageService {
         }
     }
 
+    /**
+     * Efface un fichier envoye (document envoye par erreur, VC-02). Seul le nom (UUID) est utilise :
+     * aucun chemin fourni par l'utilisateur ne sort du dossier de stockage.
+     */
+    public void supprimer(String url) {
+        if (url == null || !url.startsWith(urlPubliqueBase + "/")) {
+            return;
+        }
+        String nom = url.substring(urlPubliqueBase.length() + 1);
+        if (!nom.matches("[0-9a-fA-F-]{36}\\.[a-z0-9]{2,5}")) {
+            return;
+        }
+        try {
+            Path dossier = Path.of(dossierStockage).toAbsolutePath().normalize();
+            Files.deleteIfExists(dossier.resolve(nom).normalize());
+        } catch (IOException e) {
+            // Fichier deja absent ou verrouille : la soumission est retiree quand meme.
+        }
+    }
+
     private String extraireExtension(String nomOriginal) {
         String nom = StringUtils.cleanPath(nomOriginal == null ? "" : nomOriginal);
         int point = nom.lastIndexOf('.');

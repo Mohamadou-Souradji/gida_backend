@@ -37,6 +37,7 @@ import java.util.Locale;
 public class BtpController {
 
     private final EntrepriseBTPRepository entrepriseRepository;
+    private final com.gidajari.service.IdentifiantsService identifiants;
     private final AppelOffreRepository appelOffreRepository;
     private final CandidatureAORepository candidatureRepository;
     private final CurrentUserProvider currentUserProvider;
@@ -71,10 +72,12 @@ public class BtpController {
             existant.setNomCommercial(dto.getNomCommercial());
         }
         if (dto.getNif() != null) {
-            existant.setNif(dto.getNif());
+            identifiants.exigerUnique(userId, dto.getNif(), "NIF");
+            existant.setNif(dto.getNif().trim());
         }
         if (dto.getRccm() != null) {
-            existant.setRccm(dto.getRccm());
+            identifiants.exigerUnique(userId, dto.getRccm(), "RCCM");
+            existant.setRccm(dto.getRccm().trim());
         }
         if (dto.getDomaineActivite() != null) {
             existant.setDomaineActivite(dto.getDomaineActivite());

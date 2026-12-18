@@ -76,7 +76,8 @@ def inscrire(phone, profil, prenom, nom):
     tmp = call("POST", "/api/auth/verify-otp", body={"phone": phone, "code": code_otp(phone), "profileType": profil})
     r = call("POST", "/api/auth/register", body={"temporaryToken": tmp["temporaryToken"], "profileType": profil,
                                                   "nom": nom, "prenom": prenom, "adresse": "Niamey",
-                                                  "password": "MotDePasse1", "confirmPassword": "MotDePasse1"})
+                                                  "password": "MotDePasse1", "confirmPassword": "MotDePasse1",
+                                                  "cgVersionAcceptee": "1.0"})
     return r["accessToken"], r["userId"]
 
 
@@ -175,7 +176,7 @@ d1 = call("POST", "/api/devis", art, {"projetId": P, "etapes": etapes[:2], "dela
                                       "nonCompris": "Ciment", "cleEnvoi": cle})
 d1b = call("POST", "/api/devis", art, {"projetId": P, "etapes": etapes[:2], "delai": "3 mois", "cleEnvoi": cle})
 check(d1["id"] == d1b["id"] and d1["montantTotalFcfa"] == 10000000 and d1["statut"] == "ENVOYE", "devis : total calcule, double envoi")
-check(a_notif(client, "Aicha Maman vous a envoyé un devis de 10 000 000 FCFA pour Maison F3"), "notification nouveau devis")
+check(a_notif(client, "Aicha Maman a répondu à Maison F3 a Koira Kano : 10 000 000 FCFA, 3 mois."), "notification nouveau devis (C7)")
 d2 = call("POST", "/api/devis", art, {"projetId": P, "etapes": etapes, "delai": "3 mois et demi"})
 check(d2["version"] == 2 and d2["montantTotalFcfa"] == 14500000, "nouvelle version du devis (RG-15)")
 db = call("POST", "/api/devis", btp, {"projetId": P, "etapes": etapes[:1], "delai": "1 mois"})
@@ -199,7 +200,7 @@ check(a_notif(btp, "Le client a modifié le projet Maison F3"), "prestataires pr
 # Accepter -> le prestataire refuse -> accepter un autre -> confirmation
 call("POST", f"/api/devis/{db['id']}/accepter", client)
 call("POST", f"/api/devis/{d2['id']}/accepter", client, expect=409)
-check(a_notif(btp, "Bonne nouvelle : votre devis pour Maison F3 a Koira Kano est accepté. Confirmez"), "notification devis accepte")
+check(a_notif(btp, "Moussa I. a accepté votre devis pour Maison F3 a Koira Kano."), "notification devis accepte (C7)")
 call("POST", f"/api/devis/{db['id']}/refuser-acceptation", btp)
 check(a_notif(client, "Kane BTP ne peut pas réaliser"), "client prevenu du refus du prestataire")
 r = call("POST", f"/api/devis/{d2['id']}/accepter", client)
@@ -211,7 +212,7 @@ r = call("POST", f"/api/devis/{d2['id']}/confirmer", art)
 check(r["statut"] == "CONFIRME" and r["escrowTransactionId"], "devis confirme")
 C = r["escrowTransactionId"]
 check(a_notif(art2, "Le client a choisi un autre devis pour Maison F3 a Koira Kano. Merci pour votre réponse."), "devis non retenu (C7)")
-check(a_notif(client, "Aicha Maman a confirmé : votre chantier Maison F3 a Koira Kano est créé."), "chantier confirme (C7)")
+check(a_notif(client, "Le contrat de Maison F3 a Koira Kano est prêt."), "contrat a signer (C7)")
 check(call("GET", f"/api/devis/{da2['id']}", art2)["devis"]["statut"] == "NON_RETENU", "autres devis non retenus")
 call("POST", f"/api/clients/projets/{P}/engager", client, {"beneficiaireId": art_id}, expect=409)
 
@@ -219,8 +220,13 @@ call("POST", f"/api/clients/projets/{P}/engager", client, {"beneficiaireId": art
 ch = call("GET", f"/api/chantiers/{C}", client)
 check(ch["statut"] == "EN_ATTENTE_DU_DEPOT" and [e["montantFcfa"] for e in ch["etapes"]] == [4000000, 6000000, 4500000]
       and ch["montantDeposeFcfa"] == 0 and ch["montantADeposerFcfa"] == 14500000, "etapes et montants du devis (AN-02)")
-check(ch["conversationId"] is not None and ch["simulationPossible"] is True and ch["ingenieurSuivi"]["id"] == ing_id,
-      "conversation du chantier ouverte, ingenieur rattache (D-07)")
+check(ch["conversationId"] is not None and ch["simulationPossible"] is False and ch["ingenieurSuivi"]["id"] == ing_id
+      and ch["contratStatut"] == "A_SIGNER", "conversation du chantier ouverte, ingenieur rattache (D-07), depot ferme avant contrat")
+call("POST", f"/api/chantiers/{C}/simuler-depot", client, {}, expect=409)
+call("POST", f"/api/contrats/{ch['contratId']}/accepter", client)
+call("POST", f"/api/contrats/{ch['contratId']}/accepter", art)
+ch = call("GET", f"/api/chantiers/{C}", client)
+check(ch["contratStatut"] == "SIGNE" and ch["simulationPossible"] is True, "contrat signe : depot ouvert (DC-01)")
 check(call("GET", "/api/chantiers", btp) == [], "Mes chantiers filtre cote serveur (RG-40)")
 call("GET", f"/api/chantiers/{C}", btp, expect=403)
 check(len(call("GET", "/api/chantiers", ing)) == 1, "l'ingenieur rattache voit le chantier")
@@ -239,11 +245,11 @@ call("POST", "/api/missions/jalons/preuve", art, {"jalonId": E[0], "photoUrl": "
 ch = call("POST", f"/api/chantiers/{C}/simuler-depot", client, {})
 check(ch["etapes"][0]["statut"] == "ARGENT_SECURISE" and ch["etapes"][1]["statut"] == "A_VENIR"
       and ch["montantDeposeFcfa"] == 4000000 and ch["statut"] == "EN_COURS", "depot de l'etape 1 seulement")
-check(a_notif(art, "L'argent de l'étape 1 est sécurisé. Vous pouvez commencer."), "notification argent depose")
+check(a_notif(art, "4 000 000 FCFA déposés pour Maison F3 a Koira Kano. Vous pouvez commencer."), "notification argent depose (C7)")
 j = call("POST", "/api/missions/jalons/preuve", art, {"jalonId": E[0], "photoUrl": "/api/files/p.jpg"})
 check(j["positionFournie"] is False, "preuve sans position acceptee (RG-25)")
-check(a_notif(client, "Aicha Maman a terminé l'étape 1 : vérifiez les photos et validez.")
-      and a_notif(ing, "a terminé l'étape 1"), "client et ingenieur prevenus de la preuve")
+check(a_notif(client, "Aicha Maman a envoyé la preuve de l'étape 1 (Fondations).")
+      and a_notif(ing, "a envoyé la preuve de l'étape 1"), "client et ingenieur prevenus de la preuve (C7)")
 call("POST", f"/api/clients/jalons/{E[0]}/rejeter", client, {"motif": "Fondation pas assez profonde"})
 check(a_notif(art, "Le client demande une correction pour l'étape 1 : Fondation pas assez profonde."), "correction demandee")
 call("POST", "/api/missions/jalons/preuve", art, {"jalonId": E[0], "photoUrl": "/api/files/p2.jpg", "latitude": 13.5, "longitude": 2.1})
@@ -256,7 +262,7 @@ call("PATCH", f"/api/admin/kyc/{k['id']}/approuver", admin, {})
 check(a_notif(art, "Votre pièce d'identité est validée. Vous avez le badge « Identité vérifiée »."), "texte de validation (AN-14)")
 ch = call("GET", f"/api/chantiers/{C}", art)
 check(ch["etapes"][0]["statut"] == "VERSEE" and ch["montantVerseFcfa"] == 4000000, "versement parti apres validation")
-check(a_notif(art, "Étape 1 validée"), "notification etape versee")
+check(a_notif(art, "FCFA versés pour l'étape 1 (Fondations)"), "notification etape payee (C7)")
 
 ch = call("POST", f"/api/chantiers/{C}/simuler-depot", client, {"toutesLesEtapes": True})
 check(ch["montantDeposeFcfa"] == 14500000 and ch["montantADeposerFcfa"] == 0, "depot de tout le chantier")
@@ -268,7 +274,7 @@ rec = call("POST", f"/api/chantiers/{C}/reclamations", client, {"etapeId": E[1],
 R = rec["reclamation"]["id"]
 check(rec["peutRetirer"] is True and "suspendu" in rec["encadre"]["ceQuiSePasse"] and "72 heures" in rec["encadre"]["delai"],
       "encadre de la reclamation (RG-29)")
-check(a_notif(art, "Une réclamation est ouverte sur l'étape 2. L'équipe Gida Jari vous contacte sous 72 heures."), "autre partie prevenue")
+check(a_notif(art, "Une réclamation est ouverte sur l'étape 2 (Elevation des murs). Répondez sous 48 h"), "autre partie prevenue (C7)")
 ch = call("GET", f"/api/chantiers/{C}", client)
 check(ch["statut"] == "EN_RECLAMATION" and ch["etapes"][1]["statut"] == "EN_RECLAMATION", "etape en reclamation")
 call("POST", f"/api/clients/jalons/{E[1]}/valider", client, expect=409)
@@ -289,8 +295,8 @@ call("POST", f"/api/admin/reclamations/{R}/decider", admin, {"decision": "PARTAG
 r = call("POST", f"/api/admin/reclamations/{R}/decider", admin, {"decision": "PARTAGER", "texte": "Moitie versee, moitie remboursee",
                                                                   "montantPrestataireFcfa": 3000000})
 check(r["reclamation"]["statut"] == "RESOLUE", "decision ecrite")
-check(a_notif(client, "La réclamation sur l'étape 2 est close : Moitie versee, moitie remboursee")
-      and a_notif(art, "La réclamation sur l'étape 2 est close"), "les deux parties prevenues")
+check(a_notif(client, "est terminée. Consultez la décision : Moitie versee, moitie remboursee")
+      and a_notif(art, "La médiation sur l'étape 2"), "les deux parties prevenues (C7 decision rendue)")
 ch = call("GET", f"/api/chantiers/{C}", client)
 check(ch["statut"] == "TERMINE" and ch["montantVerseFcfa"] == 4000000 + 3000000 + 4500000 and ch["montantRembourseFcfa"] == 3000000,
       "chantier termine, partage applique")

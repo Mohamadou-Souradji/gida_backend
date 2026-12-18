@@ -33,6 +33,19 @@ public class KYCController {
         return kycService.soumettre(submission);
     }
 
+    /** VC-02 : supprimer un document envoye par erreur, tant qu'il est en attente. */
+    @DeleteMapping("/soumissions/{id}")
+    public org.springframework.http.ResponseEntity<Void> supprimer(@PathVariable String id) {
+        kycService.supprimerParAuteur(id, currentUserProvider.getCurrentUser());
+        return org.springframework.http.ResponseEntity.noContent().build();
+    }
+
+    /** VC-02 : remplacer le fichier d'un document en attente. */
+    @PutMapping("/soumissions/{id}")
+    public KYCSubmission remplacer(@PathVariable String id, @RequestBody java.util.Map<String, String> corps) {
+        return kycService.remplacerParAuteur(id, currentUserProvider.getCurrentUser(), corps.get("typeDocument"), corps.get("documentUrl"));
+    }
+
     /** Historique des soumissions KYC de l'utilisateur CONNECTE. */
     @GetMapping("/mes-soumissions")
     public List<KYCSubmission> mesSoumissions() {

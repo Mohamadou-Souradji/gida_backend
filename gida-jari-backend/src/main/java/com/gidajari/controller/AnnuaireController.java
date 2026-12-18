@@ -38,6 +38,7 @@ public class AnnuaireController {
     private static final String ACHETEURS = "hasAnyRole('CLIENT_PARTICULIER', 'ARTISAN', 'ENTREPRISE_BTP', 'INGENIEUR_ARCHITECTE', 'ONG_INSTITUTION')";
 
     private final ArtisanRepository artisanRepository;
+    private final com.gidajari.service.AccueilService accueilService;
     private final EntrepriseBTPRepository entrepriseRepository;
     private final IngenieurArchitecteRepository ingenieurRepository;
     private final FournisseurMateriauxRepository fournisseurRepository;
@@ -77,15 +78,19 @@ public class AnnuaireController {
             pros = Stream.concat(pros, artisanRepository.findAll().stream());
         }
         String m = norm(metier), z = norm(zone);
+        java.util.Map<String, Integer> completude = new java.util.HashMap<>();
         List<CartePrestataire> cartes = pros
                 .filter(User::isActif)
+                .peek(u -> completude.put(u.getId(), accueilService.jauge(u).pourcentage()))
                 .map(u -> Fiches.carte(u, notationRepository.countByNotePourIdAndMasqueFalse(u.getId())))
                 .filter(c -> m.isEmpty() || norm(c.metier()).contains(m))
                 .filter(c -> z.isEmpty() || c.zone() == null || norm(c.zone()).contains(z))
                 .filter(c -> !verifie || c.badges().contains(Fiches.IDENTITE_VERIFIEE))
                 .filter(c -> noteMin == null || (c.noteMoyenne() != null && c.noteMoyenne() >= noteMin))
                 .filter(c -> !disponible || c.peutRecevoirDemande())
+                // AP-02 : a disponibilite egale, un profil complet passe devant dans la recherche.
                 .sorted(Comparator.comparing(CartePrestataire::peutRecevoirDemande).reversed()
+                        .thenComparing(c -> completude.getOrDefault(c.id(), 0) >= 100, Comparator.reverseOrder())
                         .thenComparing(c -> c.badges().size(), Comparator.reverseOrder())
                         .thenComparing(c -> c.noteMoyenne() == null ? 0 : c.noteMoyenne(), Comparator.reverseOrder()))
                 .toList();
@@ -119,7 +124,7 @@ public class AnnuaireController {
                 .map(n -> new Annuaire.Avis(Fiches.prenomInitiale(n.getNotePar()), n.getScoreGlobal(), n.getCommentaire(), n.getCreatedAt()))
                 .toList();
         return new FichePublique(Fiches.carte(u, notes.size()), presentation, tarif, effectif,
-                portfolioRepository.findByProprietaireIdOrderByCreatedAtDesc(id), avis);
+                portfolioRepository.findByProprietaireIdOrderByCreatedAtDesc(id), avis, u.getNomResponsable());
     }
 
     // ------------------------------------------------------------------ Materiaux

@@ -53,6 +53,22 @@ public class EscrowMilestone {
     /** Etape validee mais versement retenu : le prestataire n'a pas encore le badge "Identite verifiee" (RG-09). */
     private boolean versementEnAttente = false;
 
+    /** Tranche "Avance de demarrage" (etape 0) : versee au depot, sans preuve (R-07 a R-10). */
+    private boolean avance = false;
+
+    /** Part d'avance remboursee sur cette etape : avance x montant de l'etape / total des etapes (R-10). */
+    @Column(name = "avance_remboursee_fcfa", nullable = false)
+    private Long avanceRembourseeFcfa = 0L;
+
+    /**
+     * Ce que le client depose et ce qui part vers le prestataire pour cette tranche : le montant de
+     * l'etape moins la part d'avance deja payee (le client ne paie jamais deux fois, R-10).
+     */
+    public long aVerserFcfa() {
+        long m = montantFcfa == null ? 0 : montantFcfa;
+        return m - (avanceRembourseeFcfa == null ? 0 : avanceRembourseeFcfa);
+    }
+
     /** Part remboursee au client par decision de mediation. */
     @Column(name = "rembourse_fcfa", nullable = false)
     private Long rembourseFcfa = 0L;

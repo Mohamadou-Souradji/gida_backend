@@ -84,6 +84,22 @@ public class AdminGestionController {
         return ResponseEntity.noContent().build();
     }
 
+    // ---------------------------------------------------------------- historique des verifications
+
+    /**
+     * Historique des verifications : en attente, validees, refusees, decisions directes ; avec le
+     * membre de l'equipe qui a decide. Filtres : statut, profil, traitePar (id du membre), q.
+     */
+    @GetMapping("/kyc/historique")
+    public KycHistorique historiqueKyc(@RequestParam(required = false) String statut,
+                                       @RequestParam(required = false) ProfileType profil,
+                                       @RequestParam(required = false) String traitePar,
+                                       @RequestParam(required = false) String q,
+                                       @RequestParam(defaultValue = "0") int page,
+                                       @RequestParam(defaultValue = "20") int taille) {
+        return service.historiqueKyc(statut, profil, traitePar, q, page, taille);
+    }
+
     // ---------------------------------------------------------------- projets
 
     @PreAuthorize(SUPER)

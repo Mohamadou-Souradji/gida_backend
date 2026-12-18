@@ -29,6 +29,7 @@ import java.util.List;
 public class SupplierController {
 
     private final FournisseurMateriauxRepository fournisseurRepository;
+    private final com.gidajari.service.IdentifiantsService identifiants;
     private final CatalogProduitRepository catalogRepository;
     private final CurrentUserProvider currentUserProvider;
     private final KYCService kycService;
@@ -55,13 +56,16 @@ public class SupplierController {
             existant.setNomBoutique(dto.getNomBoutique());
         }
         if (dto.getNif() != null) {
-            existant.setNif(dto.getNif());
+            identifiants.exigerUnique(userId, dto.getNif(), "NIF");
+            existant.setNif(dto.getNif().trim());
         }
         if (dto.getCategories() != null) {
             existant.setCategories(dto.getCategories());
         }
         if (dto.getZonesLivraison() != null) {
-            existant.setZonesLivraison(dto.getZonesLivraison());
+            // A3 : toutes les zones sont gardees, separees par des virgules, sans doublon.
+            existant.setZonesLivraison(String.join(", ", java.util.Arrays.stream(dto.getZonesLivraison().split("[,;\\n]"))
+                    .map(String::trim).filter(z -> !z.isEmpty()).distinct().toList()));
         }
         if (dto.getFraisLivraisonFcfa() != null) {
             existant.setFraisLivraisonFcfa(dto.getFraisLivraisonFcfa());
@@ -119,10 +123,24 @@ public class SupplierController {
 
     private static void appliquer(CatalogProduit p, ProduitRequest req) {
         p.setNom(req.nom());
-        p.setCategorie(req.categorie());
+        p.setCategorie(categorieNormalisee(req.categorie()));
         p.setUnite(req.unite());
         p.setPrixUnitaireFcfa(req.prixUnitaireFcfa());
         p.setStockDisponible(req.stockDisponible() != null ? req.stockDisponible() : 0);
         p.setActif(req.actif() == null || req.actif());
+    }
+
+    /** A14 : « fer » et « FER » deviennent « Fer » (liste C3) ; une categorie libre prend une majuscule. */
+    static String categorieNormalisee(String c) {
+        if (c == null || c.isBlank()) {
+            return null;
+        }
+        String t = c.trim().replaceAll("\\s+", " ");
+        for (var v : com.gidajari.service.ListesReference.toutes().categoriesFournisseur()) {
+            if (v.fr().equalsIgnoreCase(t) || v.code().equalsIgnoreCase(t)) {
+                return v.fr();
+            }
+        }
+        return t.substring(0, 1).toUpperCase(java.util.Locale.FRENCH) + t.substring(1).toLowerCase(java.util.Locale.FRENCH);
     }
 }

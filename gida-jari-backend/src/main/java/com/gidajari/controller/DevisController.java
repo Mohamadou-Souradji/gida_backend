@@ -4,6 +4,7 @@ import com.gidajari.dto.Requetes.DevisRequest;
 import com.gidajari.dto.Vues.DevisVue;
 import com.gidajari.entity.Devis;
 import com.gidajari.security.CurrentUserProvider;
+import com.gidajari.service.AvanceService;
 import com.gidajari.service.DevisService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +23,15 @@ import java.util.List;
 public class DevisController {
 
     private final DevisService devisService;
+    private final AvanceService avanceService;
     private final CurrentUserProvider currentUserProvider;
+
+    /** Plafond d'avance du prestataire connecte (DV-04, R-07) : le formulaire bloque au-dela. */
+    @GetMapping("/mon-plafond-avance")
+    @PreAuthorize("hasAnyRole('ARTISAN', 'ENTREPRISE_BTP')")
+    public com.gidajari.dto.Vues.PlafondAvanceVue monPlafondAvance() {
+        return avanceService.plafond(currentUserProvider.getCurrentUser());
+    }
 
     // ----- Prestataire
 

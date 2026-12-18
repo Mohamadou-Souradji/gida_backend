@@ -147,6 +147,34 @@ call("PATCH", f"/api/admin/utilisateurs/{moussa['id']}/statut", admin, {"actif":
 lst = call("GET", "/api/admin/utilisateurs?q=ibrahim", admin)["elements"]
 call("PATCH", f"/api/admin/utilisateurs/{lst[0]['id']}/statut", admin, {"actif": False, "motif": "x"}, expect=409)
 
+# ------------------------------------------------------------------ historique des verifications
+btp = login("+22793000001")
+call("POST", "/api/kyc/soumissions", btp, {"niveauVise": "NIVEAU_5_DOCUMENTS_PROFESSIONNELS", "typeDocument": "RCCM",
+                                           "documentUrl": "/api/files/rccm.pdf"})
+check(any("Kane BTP (entreprise BTP) a envoyé un document à vérifier : RCCM." == n["contenu"] and n["lien"] == "/admin/kyc"
+          for n in call("GET", "/api/compte/notifications", admin)), "l'equipe est prevenue d'un document a verifier")
+check(not any("document à vérifier" in (n["contenu"] or "") for n in call("GET", "/api/compte/notifications", lecteur)),
+      "un membre en consultation seule n'est pas alerte")
+h = call("GET", "/api/admin/kyc/historique?statut=EN_ATTENTE", admin)
+check(h["page"]["total"] == 1 and h["page"]["elements"][0]["traitePar"] is None and h["parStatut"]["EN_ATTENTE"] == 1,
+      "historique : document en attente")
+call("PATCH", f"/api/admin/kyc/{h['page']['elements'][0]['id']}/rejeter", admin, {"commentaire": "RCCM illisible"})
+h = call("GET", "/api/admin/kyc/historique", admin)
+lignes = h["page"]["elements"]
+check({l["statut"] for l in lignes} >= {"APPROUVE", "REJETE", "DECISION_EQUIPE"}, "historique : valides, refuses, decisions directes")
+check(all(l["traitePar"] and l["traitePar"]["nom"] == "Awa Admin" and l["traiteParRole"] == "SUPER_ADMIN"
+          for l in lignes if l["statut"] != "EN_ATTENTE"), "chaque decision indique le membre de l'equipe et son role")
+rej = [l for l in lignes if l["statut"] == "REJETE"][0]
+check(rej["commentaire"] == "RCCM illisible" and rej["profileType"] == "ENTREPRISE_BTP" and rej["traiteLe"], "refus avec motif et date")
+m = h["parMembre"][0]
+check(m["membre"]["nom"] == "Awa Admin" and m["approuves"] == 1 and m["refuses"] == 1 and m["decisionsDirectes"] == 1,
+      "decisions par membre de l'equipe")
+check(call("GET", "/api/admin/kyc/historique?profil=ARTISAN", admin)["page"]["total"] == 1, "filtre par profil")
+check(call("GET", f"/api/admin/kyc/historique?traitePar={m['membre']['id']}", admin)["page"]["total"] == 3, "filtre par membre")
+check(call("GET", "/api/admin/kyc/historique", lecteur)["page"]["total"] == 3, "le lecteur voit l'historique")
+fiche = call("GET", f"/api/admin/utilisateurs/{aicha['id']}", admin)
+check(fiche["documents"][0]["traitePar"]["nom"] == "Awa Admin", "fiche utilisateur : qui a valide le document")
+
 print(f"\n{ok_count} verifications OK, {len(fails)} echec(s)")
 for x in fails:
     print(" -", x)

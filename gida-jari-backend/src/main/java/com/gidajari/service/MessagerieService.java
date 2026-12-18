@@ -131,6 +131,14 @@ public class MessagerieService {
     }
 
     private Message ajouter(Conversation c, User expediteur, String contenu, boolean notifier) {
+        // A8 : un double appui sur « Envoyer » ne cree ni deux messages ni deux notifications.
+        java.util.Optional<Message> doublon = messageRepository
+                .findTopByConversationIdAndExpediteurIdOrderByCreatedAtDesc(c.getId(), expediteur.getId())
+                .filter(d -> d.getContenu() != null && d.getContenu().equals(contenu)
+                        && d.getCreatedAt().isAfter(java.time.Instant.now().minusSeconds(10)));
+        if (doublon.isPresent()) {
+            return doublon.get();
+        }
         Message m = new Message();
         m.setConversation(c);
         m.setExpediteur(expediteur);

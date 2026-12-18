@@ -67,12 +67,26 @@ public final class AdminGestion {
     public record AppelOffreLigne(String id, String titre, Personne institution, String statut, long candidatures,
                                   Instant dateLimite, Instant createdAt) {}
 
+    /**
+     * Une ligne de l'historique des verifications : qui a envoye quel document, pour quel niveau,
+     * et quel membre de l'equipe l'a valide ou refuse, quand, avec quel commentaire.
+     */
+    public record KycLigne(String id, Personne utilisateur, String profileType, String niveauVise,
+                           String typeDocument, String documentUrl, String statut, String commentaire,
+                           Instant soumisLe, Instant traiteLe, Personne traitePar, String traiteParRole) {}
+
+    /** Combien de decisions chaque membre de l'equipe a prises. */
+    public record DecisionsMembre(Personne membre, String role, long approuves, long refuses, long decisionsDirectes) {}
+
+    public record KycHistorique(AdminVues.Page<KycLigne> page, Map<String, Long> parStatut,
+                                List<DecisionsMembre> parMembre) {}
+
     /** Fiche complete d'un utilisateur : qui il est et tout ce qu'il fait sur la plateforme. */
     public record UtilisateurFiche(UtilisateurLigne resume, Map<String, Object> profil, String motifSuspension,
                                    Instant suspenduLe, ArgentResume argent,
                                    List<ProjetResume> projets, List<DevisResume> devis,
                                    List<PropositionResume> propositions, List<ChantierResume> chantiers,
-                                   List<ReclamationResume> reclamations, List<KYCSubmission> documents,
+                                   List<ReclamationResume> reclamations, List<KycLigne> documents,
                                    List<AvisLigne> avisRecus, List<AvisLigne> avisDonnes,
                                    List<ProduitLigne> produits, List<AppelOffreLigne> appelsOffres,
                                    List<AdminVues.RetraitLigne> retraits, List<PortfolioItem> vitrine,

@@ -39,6 +39,9 @@ class EscrowServiceTest {
     @Mock NotificationService notificationService;
     @Mock AdminJournalService journal;
     @Mock MobileMoneyGateway gateway;
+    @Mock com.gidajari.repository.ContratRepository contratRepository;
+    @Mock org.springframework.context.ApplicationEventPublisher evenements;
+    @Mock ModeDemonstration modeDemonstration;
 
     @InjectMocks EscrowService service;
 

@@ -53,6 +53,8 @@ public class DevisService {
     private final NotificationService notificationService;
     private final KYCService kycService;
     private final PropositionService propositionService;
+    private final AvanceService avanceService;
+    private final DocumentsService documentsService;
     private final int validiteJours;
     private final int delaiConfirmationHeures;
 
@@ -60,6 +62,7 @@ public class DevisService {
                         NotationRepository notationRepository, EscrowService escrowService,
                         MessagerieService messagerieService, NotificationService notificationService,
                         KYCService kycService, PropositionService propositionService,
+                        AvanceService avanceService, DocumentsService documentsService,
                         @Value("${gida-jari.devis.validite-jours:30}") int validiteJours,
                         @Value("${gida-jari.devis.delai-confirmation-heures:48}") int delaiConfirmationHeures) {
         this.devisRepository = devisRepository;
@@ -70,6 +73,8 @@ public class DevisService {
         this.notificationService = notificationService;
         this.kycService = kycService;
         this.propositionService = propositionService;
+        this.avanceService = avanceService;
+        this.documentsService = documentsService;
         this.validiteJours = validiteJours;
         this.delaiConfirmationHeures = delaiConfirmationHeures;
     }
@@ -151,11 +156,17 @@ public class DevisService {
             total += e.montantFcfa();
         }
         d.setMontantTotalFcfa(total);
+        // DV-04 : avance demandee, plafonnee selon le niveau du prestataire (R-07, R-08).
+        long materiaux = req.avanceMateriauxFcfa() == null ? 0 : req.avanceMateriauxFcfa();
+        long mainOeuvre = req.avanceMainOeuvreFcfa() == null ? 0 : req.avanceMainOeuvreFcfa();
+        d.setPlafondAvancePct(avanceService.verifier(prestataire, materiaux, mainOeuvre, total));
+        d.setAvanceMateriauxFcfa(materiaux);
+        d.setAvanceMainOeuvreFcfa(mainOeuvre);
         Devis saved = devisRepository.save(d);
 
         // C7 "Nouveau devis"
         notificationService.notifier(projet.getClient(), "Nouveau devis",
-                Fiches.nom(prestataire) + " vous a envoyé un devis de " + fcfa(total) + " FCFA pour " + projet.getTitre() + ".",
+                Fiches.nom(prestataire) + " a répondu à " + projet.getTitre() + " : " + fcfa(total) + " FCFA, " + d.getDelai() + ".",
                 "/devis/" + saved.getId());
         return saved;
     }
@@ -200,6 +211,8 @@ public class DevisService {
 
         messagerieService.ouvrir(projet.getClient(), prestataire, projet);
         propositionService.rattacherIngenieurSuivi(projet);
+        // DC-01 : contrat genere a partir du devis, a accepter par les deux parties.
+        documentsService.genererContrat(chantier);
 
         for (Devis autre : devisRepository.findByProjetIdAndStatutIn(projet.getId(), ACTIFS)) {
             if (autre.getId().equals(d.getId())) {
@@ -212,10 +225,7 @@ public class DevisService {
                     "Le client a choisi un autre devis pour " + projet.getTitre() + ". Merci pour votre réponse.",
                     "/projets/" + projet.getId());
         }
-        // C7 "Chantier confirme"
-        notificationService.notifier(projet.getClient(), "Chantier confirmé",
-                Fiches.nom(prestataire) + " a confirmé : votre chantier " + projet.getTitre() + " est créé.",
-                "/chantiers/" + chantier.getId());
+        // Le client est prevenu par la notification "Contrat a signer" (C7) : un evenement, une notification (R-19).
         return d;
     }
 
@@ -298,8 +308,8 @@ public class DevisService {
         d.setEcheanceConfirmation(Instant.now().plus(Duration.ofHours(delaiConfirmationHeures)));
         devisRepository.save(d);
         // C7 "Devis accepte"
-        notificationService.notifier(d.getPrestataire(), "Devis accepté",
-                "Bonne nouvelle : votre devis pour " + projet.getTitre() + " est accepté. Confirmez pour lancer le chantier.",
+        notificationService.notifier(d.getPrestataire(), "Devis accepté : confirmez",
+                Fiches.prenomInitiale(client) + " a accepté votre devis pour " + projet.getTitre() + ".",
                 "/devis/" + d.getId());
         return vue(d, client);
     }
@@ -430,7 +440,16 @@ public class DevisService {
             conversationId = messagerieService.trouver(lecteur, autre, d.getProjet()).map(Conversation::getId).orElse(null);
         }
         return new DevisVue(d, Fiches.Personne.de(p), Fiches.libelleNote(moyenne, nombreAvis), moyenne, nombreAvis,
-                commission, d.getMontantTotalFcfa() - commission, conversationId);
+                commission, d.getMontantTotalFcfa() - commission, conversationId, avanceService.vue(d), depassement(d));
+    }
+
+    /** Point du rapport du 9/12 : un devis plus cher que le budget indicatif est signale, pas bloque. */
+    static Long depassement(Devis d) {
+        Long budget = d.getProjet().getBudgetEstimeFcfa();
+        if (budget == null || budget <= 0 || d.getMontantTotalFcfa() == null || d.getMontantTotalFcfa() <= budget) {
+            return null;
+        }
+        return d.getMontantTotalFcfa() - budget;
     }
 
     public Devis getDevis(String id) {

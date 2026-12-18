@@ -11,4 +11,8 @@ import java.util.Optional;
 public interface OTPVerificationRepository extends JpaRepository<OTPVerification, String> {
     Optional<OTPVerification> findTopByPhoneAndUtiliseFalseOrderByCreatedAtDesc(String phone);
     long countByPhoneAndCreatedAtAfter(String phone, Instant depuis);
+
+    Optional<OTPVerification> findTopByPhoneOrderByCreatedAtDesc(String phone);
+
+    Optional<OTPVerification> findTopByPhoneAndBloqueJusquAuAfterOrderByBloqueJusquAuDesc(String phone, Instant maintenant);
 }

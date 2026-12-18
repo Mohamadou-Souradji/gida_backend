@@ -38,6 +38,7 @@ public class ChantierController {
     private final MessagerieService messagerieService;
     private final ModeDemonstration modeDemonstration;
     private final ReclamationService reclamationService;
+    private final com.gidajari.service.DocumentsService documentsService;
     private final CurrentUserProvider currentUserProvider;
 
     @GetMapping("/api/chantiers")
@@ -121,12 +122,14 @@ public class ChantierController {
         long total = t.getMontantTotalFcfa() != null ? t.getMontantTotalFcfa() : 0L;
         long depose = t.montantDeposeFcfa();
         long verse = t.getMilestones().stream().filter(EscrowMilestone::isLibere)
-                .mapToLong(m -> m.getMontantFcfa() - (m.getRembourseFcfa() != null ? m.getRembourseFcfa() : 0L)).sum();
+                .mapToLong(m -> m.aVerserFcfa() - (m.getRembourseFcfa() != null ? m.getRembourseFcfa() : 0L)).sum();
         long rembourse = t.getMontantRembourseFcfa() != null ? t.getMontantRembourseFcfa() : 0L;
         long aDeposer = t.getMilestones().stream()
                 .filter(m -> !m.isDepose() && m.getJalon() != null
                         && m.getJalon().getStatut() != com.gidajari.entity.enums.JalonStatus.ANNULE)
-                .mapToLong(EscrowMilestone::getMontantFcfa).sum();
+                .mapToLong(EscrowMilestone::aVerserFcfa).sum();
+        var contrat = documentsService.contratDuChantier(t.getId()).orElse(null);
+        boolean contratSigne = contrat == null || contrat.getStatut() == com.gidajari.entity.enums.ContratStatus.SIGNE;
         User autre = "CLIENT".equals(role) ? t.getBeneficiaire() : t.getPayeur();
         String conversationId = messagerieService.trouver(moi, autre, t.getProjet()).map(c -> c.getId()).orElse(null);
         var p = t.getProjet();
@@ -136,8 +139,10 @@ public class ChantierController {
                 role, Chantiers.statut(t), t.getDelai(), total, depose, verse, rembourse, aDeposer,
                 Chantiers.etapes(t), conversationId,
                 modeDemonstration.isActif(), modeDemonstration.isActif() ? ModeDemonstration.BANDEAU : null,
-                "CLIENT".equals(role) && aDeposer > 0 && modeDemonstration.simulationAutorisee(moi),
+                "CLIENT".equals(role) && aDeposer > 0 && contratSigne && modeDemonstration.simulationAutorisee(moi),
                 modeDemonstration.isPaiementActif(),
-                t.getDevis() != null ? t.getDevis().getId() : null, t.getCreatedAt());
+                t.getDevis() != null ? t.getDevis().getId() : null, t.getCreatedAt(),
+                contrat != null ? contrat.getId() : null, contrat != null ? contrat.getStatut().name() : null,
+                t.avanceFcfa(), Chantiers.avancement(t), Chantiers.GARDE, t.getReceptionneLe());
     }
 }

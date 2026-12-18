@@ -81,6 +81,12 @@ public class EscrowService {
     private final AdminJournalService journal;
     private final MobileMoneyGateway mobileMoneyGateway;
     private final ModeDemonstration modeDemonstration;
+    private final com.gidajari.repository.ContratRepository contratRepository;
+    private final org.springframework.context.ApplicationEventPublisher evenements;
+
+    /** Une etape vient d'etre validee ou renvoyee en correction : un proces-verbal est genere (DC-04). */
+    public record EtapeDecidee(String chantierId, String jalonId, boolean validee, String motif, String auteurId,
+                               boolean automatique) {}
 
     @Value("${gida-jari.escrow.commission.standard}")
     private double tauxStandard;
@@ -176,6 +182,28 @@ public class EscrowService {
         t.setStatut(EscrowStatus.DRAFT);
         t.setDevis(devis);
         t.setDelai(devis.getDelai());
+        t.setAvanceMateriauxFcfa(devis.getAvanceMateriauxFcfa() == null ? 0L : devis.getAvanceMateriauxFcfa());
+        t.setAvanceMainOeuvreFcfa(devis.getAvanceMainOeuvreFcfa() == null ? 0L : devis.getAvanceMainOeuvreFcfa());
+        long avance = t.avanceFcfa();
+        if (avance > 0) {
+            // Etape 0 "Avance de demarrage" : deposee avec l'etape 1, versee sans preuve (R-07 a R-09).
+            Jalon j = new Jalon();
+            j.setProjet(projet);
+            j.setOrdre(0);
+            j.setLibelle("Avance de démarrage");
+            j.setMontantFcfa(avance);
+            projet.getJalons().add(j);
+            jalonRepository.save(j);
+            EscrowMilestone m = new EscrowMilestone();
+            m.setEscrowTransaction(t);
+            m.setJalon(j);
+            m.setMontantFcfa(avance);
+            m.setAvance(true);
+            t.getMilestones().add(m);
+        }
+        List<Long> parts = AvanceService.remboursements(
+                devis.getEtapes().stream().map(DevisEtape::getMontantFcfa).toList(), avance);
+        int index = 0;
         long total = 0;
         for (DevisEtape e : devis.getEtapes()) {
             Jalon j = new Jalon();
@@ -191,6 +219,7 @@ public class EscrowService {
             m.setEscrowTransaction(t);
             m.setJalon(j);
             m.setMontantFcfa(e.getMontantFcfa());
+            m.setAvanceRembourseeFcfa(parts.get(index++));
             t.getMilestones().add(m);
             total += e.getMontantFcfa();
         }
@@ -213,6 +242,7 @@ public class EscrowService {
         if (ETATS_TERMINAUX.contains(t.getStatut()) || t.getStatut() == EscrowStatus.PENDING_PAYMENT) {
             throw new IllegalStateException("Ce chantier n'attend pas de dépôt");
         }
+        exigerContratSigne(t);
         List<EscrowMilestone> aDeposer = t.getMilestones().stream()
                 .filter(m -> !m.isDepose() && m.getJalon() != null && m.getJalon().getStatut() != JalonStatus.ANNULE)
                 .sorted(Comparator.comparing(m -> m.getJalon().getOrdre()))
@@ -221,7 +251,9 @@ public class EscrowService {
             throw new IllegalStateException("L'argent de toutes les étapes est déjà sécurisé");
         }
         if (!toutesLesEtapes) {
-            aDeposer = aDeposer.subList(0, 1);
+            // L'avance se depose avec l'etape 1 (C8, etape 7).
+            int n = aDeposer.get(0).isAvance() && aDeposer.size() > 1 ? 2 : 1;
+            aDeposer = aDeposer.subList(0, n);
         }
         for (EscrowMilestone m : aDeposer) {
             m.setDepose(true);
@@ -232,12 +264,42 @@ public class EscrowService {
             t.setStatut(EscrowStatus.FUNDED);
         }
         t.setUpdatedAt(Instant.now());
-        String etapes = aDeposer.stream().map(m -> String.valueOf(m.getJalon().getOrdre()))
-                .reduce((a, b) -> a + ", " + b).orElse("");
+        long montant = aDeposer.stream().mapToLong(EscrowMilestone::aVerserFcfa).sum();
+        // C7 "Argent depose" (R-04 : le prestataire est prevenu des le depot).
         notificationService.notifier(t.getBeneficiaire(), "Argent déposé",
-                (aDeposer.size() > 1 ? "L'argent des étapes " : "L'argent de l'étape ") + etapes
-                        + " est sécurisé. Vous pouvez commencer.", "/chantiers/" + t.getId());
+                DevisService.fcfa(montant) + " FCFA déposés pour " + t.getProjet().getTitre() + ". Vous pouvez commencer.",
+                "/chantiers/" + t.getId());
+        // L'avance deposee part aussitot vers le prestataire (sequence de l'avance, etape 5).
+        for (EscrowMilestone m : aDeposer) {
+            if (m.isAvance()) {
+                verserAvance(t, m);
+            }
+        }
         return escrowTransactionRepository.save(t);
+    }
+
+    /** Avance de demarrage deposee : elle est versee au prestataire sans preuve d'etape. */
+    private void verserAvance(EscrowTransaction t, EscrowMilestone m) {
+        Jalon j = m.getJalon();
+        if (j != null && j.getStatut() != JalonStatus.VALIDE) {
+            j.setStatut(JalonStatus.VALIDE);
+            j.setValideLe(Instant.now());
+            jalonRepository.save(j);
+        }
+        if (!t.getStatut().equals(EscrowStatus.FUNDED) && !t.getStatut().equals(EscrowStatus.PARTIAL_RELEASE)) {
+            return;
+        }
+        crediterTranche(t, m);
+        mettreAJourAvancement(t);
+    }
+
+    /** R-01 / DC-01 : aucun depot tant que le contrat n'est pas accepte par les deux parties. */
+    private void exigerContratSigne(EscrowTransaction t) {
+        contratRepository.findByEscrowTransactionId(t.getId()).ifPresent(c -> {
+            if (c.getStatut() != com.gidajari.entity.enums.ContratStatus.SIGNE) {
+                throw new IllegalStateException("Le contrat doit être accepté par les deux parties avant le dépôt de l'argent");
+            }
+        });
     }
 
     /** DRAFT -> PENDING_PAYMENT : le client paie par Mobile Money vers le compte de sequestre. */
@@ -247,6 +309,7 @@ public class EscrowService {
         exigerMemeUtilisateur(t.getPayeur(), client, "Seul le client payeur peut alimenter ce séquestre");
         exigerEtat(t, EscrowStatus.DRAFT);
         kycService.exigerNiveau(client, KYC_PAYEUR);
+        exigerContratSigne(t);
 
         t.setStatut(EscrowStatus.PENDING_PAYMENT);
         t.setOperateurMobileMoney(operateur.name());
@@ -298,10 +361,13 @@ public class EscrowService {
         });
         t.setStatut(EscrowStatus.FUNDED);
         t.setUpdatedAt(Instant.now());
-        notificationService.notifier(t.getPayeur(), "Séquestre alimenté",
-                t.getMontantTotalFcfa() + " FCFA sont bloques chez Gida Jari pour \"" + t.getProjet().getTitre() + "\".");
-        notificationService.notifier(t.getBeneficiaire(), "Fonds sécurisés",
-                "Le client a alimenté le séquestre de \"" + t.getProjet().getTitre() + "\". Vous pouvez démarrer les travaux.");
+        notificationService.notifier(t.getPayeur(), "Argent déposé",
+                DevisService.fcfa(t.montantDeposeFcfa()) + " FCFA déposés pour " + t.getProjet().getTitre()
+                        + ". Ils sont versés étape par étape, après votre validation.", "/chantiers/" + t.getId());
+        notificationService.notifier(t.getBeneficiaire(), "Argent déposé",
+                DevisService.fcfa(t.montantDeposeFcfa()) + " FCFA déposés pour " + t.getProjet().getTitre()
+                        + ". Vous pouvez commencer.", "/chantiers/" + t.getId());
+        t.getMilestones().stream().filter(EscrowMilestone::isAvance).forEach(m -> verserAvance(t, m));
     }
 
     // ------------------------------------------------------------------
@@ -314,6 +380,9 @@ public class EscrowService {
         Jalon jalon = getJalon(jalonId);
         EscrowTransaction t = sequestreDuJalon(jalon);
         exigerMemeUtilisateur(t.getBeneficiaire(), prestataire, "Seul le prestataire engagé peut soumettre une preuve");
+        if (jalon.getOrdre() != null && jalon.getOrdre() == 0) {
+            throw new IllegalStateException("L'avance de démarrage n'a pas de preuve d'étape");
+        }
         if (!ETATS_FINANCES.contains(t.getStatut())) {
             throw new IllegalStateException("Le séquestre n'est pas alimenté (état " + t.getStatut() + ")");
         }
@@ -333,8 +402,8 @@ public class EscrowService {
         jalon.setCommentaireClient(null);
         jalonRepository.save(jalon);
 
-        String texte = Fiches.nom(t.getBeneficiaire()) + " a terminé l'étape " + jalon.getOrdre()
-                + " : vérifiez les photos et validez.";
+        String texte = Fiches.nom(t.getBeneficiaire()) + " a envoyé la preuve de l'étape " + jalon.getOrdre()
+                + " (" + jalon.getLibelle() + ").";
         notificationService.notifier(t.getPayeur(), "Étape à valider", texte, "/chantiers/" + t.getId());
         if (t.getIngenieurSuivi() != null) {
             notificationService.notifier(t.getIngenieurSuivi(), "Étape à vérifier", texte, "/chantiers/" + t.getId());
@@ -352,6 +421,7 @@ public class EscrowService {
             throw new IllegalStateException("Seul un jalon SOUMIS peut être validé (état " + jalon.getStatut() + ")");
         }
         marquerValideEtLiberer(jalon, t);
+        evenements.publishEvent(new EtapeDecidee(t.getId(), jalon.getId(), true, null, client.getId(), false));
         return jalon;
     }
 
@@ -367,6 +437,7 @@ public class EscrowService {
         jalon.setStatut(JalonStatus.REJETE);
         jalon.setCommentaireClient(motif);
         jalonRepository.save(jalon);
+        evenements.publishEvent(new EtapeDecidee(t.getId(), jalon.getId(), false, motif, client.getId(), false));
         notificationService.notifier(t.getBeneficiaire(), "Correction demandée",
                 "Le client demande une correction pour l'étape " + jalon.getOrdre() + " : " + motif + ".",
                 "/chantiers/" + t.getId());
@@ -383,6 +454,8 @@ public class EscrowService {
         Optional<EscrowMilestone> m = milestoneRepository.findByJalonId(jalon.getId());
         if (m.isPresent() && ETATS_FINANCES.contains(m.get().getEscrowTransaction().getStatut())) {
             marquerValideEtLiberer(jalon, m.get().getEscrowTransaction());
+            evenements.publishEvent(new EtapeDecidee(m.get().getEscrowTransaction().getId(), jalon.getId(), true,
+                    null, null, true));
             log.info("Jalon {} auto-valide (48h sans action du client), fonds liberes", jalon.getId());
         } else {
             // Sequestre en litige ou absent : on ne libere rien, le jalon reste en attente d'arbitrage.
@@ -446,7 +519,7 @@ public class EscrowService {
     /** Verse l'etape, moins ce qui a ete rembourse au client par une mediation (partage). */
     void crediterTranche(EscrowTransaction t, EscrowMilestone milestone) {
         long rembourse = milestone.getRembourseFcfa() != null ? milestone.getRembourseFcfa() : 0L;
-        crediterTranche(t, milestone, milestone.getMontantFcfa() - rembourse);
+        crediterTranche(t, milestone, milestone.aVerserFcfa() - rembourse);
     }
 
     /**
@@ -481,9 +554,11 @@ public class EscrowService {
         beneficiaire.setWalletBalance(beneficiaire.getWalletBalance() + net);
         userRepository.save(beneficiaire);
 
-        notificationService.notifier(beneficiaire, "Étape versée",
-                "Étape " + numero(milestone) + " validée : " + net + " FCFA vous sont versés (commission Gida Jari "
-                        + commission + " FCFA).", "/chantiers/" + t.getId());
+        String quoi = milestone.isAvance() ? "l'avance de démarrage" : "l'étape " + numero(milestone)
+                + (milestone.getJalon() != null ? " (" + milestone.getJalon().getLibelle() + ")" : "");
+        notificationService.notifier(beneficiaire, milestone.isAvance() ? "Avance versée" : "Étape payée",
+                DevisService.fcfa(net) + " FCFA versés pour " + quoi + " (commission Gida Jari "
+                        + DevisService.fcfa(commission) + " FCFA).", "/chantiers/" + t.getId());
     }
 
     private static Integer numero(EscrowMilestone m) {

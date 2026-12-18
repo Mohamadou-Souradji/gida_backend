@@ -25,6 +25,42 @@ public class CompteController {
     private final CompteService compteService;
     private final NotificationService notificationService;
     private final com.gidajari.repository.MessageRepository messageRepository;
+    private final com.gidajari.service.DocumentsService documentsService;
+    private final com.gidajari.service.AccueilService accueilService;
+    private final com.gidajari.repository.UserRepository userRepository;
+
+    /** AP-01, AP-02, AP-03 : bienvenue, premiers pas, jauge, actions du profil, ce qui attend. */
+    @GetMapping("/accueil")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public com.gidajari.service.AccueilService.Accueil accueil() {
+        return accueilService.accueil(currentUserProvider.getCurrentUser());
+    }
+
+    /** L'ecran de bienvenue a ete vu : il ne revient plus. */
+    @PostMapping("/accueil/vu")
+    public ResponseEntity<Void> accueilVu() {
+        accueilService.marquerVu(currentUserProvider.getCurrentUser());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Photo ou logo, quartier, ville, pays de residence (AP-04, jauge C5). Champs absents = inchanges. */
+    @PatchMapping("/profil-commun")
+    public CompteVue profilCommun(@Valid @RequestBody com.gidajari.dto.Vues.ProfilCommunRequest req) {
+        User u = currentUserProvider.getCurrentUser();
+        if (req.photoUrl() != null) {
+            u.setPhotoUrl(req.photoUrl().isBlank() ? null : req.photoUrl().trim());
+        }
+        if (req.ville() != null) {
+            u.setVille(req.ville().isBlank() ? null : req.ville().trim());
+        }
+        if (req.quartier() != null) {
+            u.setQuartier(req.quartier().isBlank() ? null : req.quartier().trim());
+        }
+        if (req.paysResidence() != null) {
+            u.setPaysResidence(req.paysResidence().isBlank() ? null : req.paysResidence().trim());
+        }
+        return vue(userRepository.save(u));
+    }
 
     @GetMapping("/moi")
     public CompteVue moi() {
@@ -58,6 +94,10 @@ public class CompteController {
         return new CompteVue(u.getId(), u.getPhone(), u.getEmail(), u.getProfileType() != null ? u.getProfileType().name() : null,
                 u.getKycLevel().name(), u.getWalletBalance(), u.getProfileScore(), u.getLanguePreferee(),
                 currentUserProvider.estAdmin(), currentUserProvider.roleAdmin(), notificationService.nombreNonLues(u.getId()),
-                com.gidajari.dto.Fiches.nom(u), com.gidajari.dto.Fiches.badges(u), messageRepository.nonLusPour(u.getId()));
+                com.gidajari.dto.Fiches.nom(u), com.gidajari.dto.Fiches.badges(u), messageRepository.nonLusPour(u.getId()),
+                documentsService.courantes().getVersion(), !documentsService.aAccepteCourantes(u),
+                u.getPhotoUrl(), u.getVille(), u.getQuartier(), u.getPaysResidence(),
+                com.gidajari.service.AccueilService.espaceDe(u.getProfileType()), accueilService.jauge(u).pourcentage(),
+                u.getNomResponsable());
     }
 }

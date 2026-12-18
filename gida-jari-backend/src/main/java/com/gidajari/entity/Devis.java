@@ -79,6 +79,17 @@ public class Devis {
     private Instant echeanceConfirmation;
     private Instant confirmeLe;
 
+    /** Avance demandee (DV-04, R-07, R-08) : part materiaux et part main-d'oeuvre. 0 = pas d'avance. */
+    @Column(name = "avance_materiaux_fcfa", nullable = false)
+    private Long avanceMateriauxFcfa = 0L;
+
+    @Column(name = "avance_main_oeuvre_fcfa", nullable = false)
+    private Long avanceMainOeuvreFcfa = 0L;
+
+    /** Plafond d'avance du prestataire a l'envoi du devis : 20, 25 ou 30 % (R-07). */
+    @Column(name = "plafond_avance_pct")
+    private Integer plafondAvancePct;
+
     /** Chantier cree a la confirmation. */
     @Column(name = "escrow_transaction_id", length = 36)
     private String escrowTransactionId;
@@ -105,6 +116,11 @@ public class Devis {
     @JsonProperty("prestataireId")
     public String idDuPrestataire() {
         return prestataire != null ? prestataire.getId() : null;
+    }
+
+    @JsonProperty("avanceFcfa")
+    public long avanceFcfa() {
+        return (avanceMateriauxFcfa == null ? 0 : avanceMateriauxFcfa) + (avanceMainOeuvreFcfa == null ? 0 : avanceMainOeuvreFcfa);
     }
 
     @JsonProperty("nombreEtapes")

@@ -47,6 +47,18 @@ Testé par `scripts/parcours_admin.py` (83 vérifications, à lancer après `par
 | Message de l'équipe | `POST /utilisateurs/{id}/message` | `{ "titre", "message" }` → notification. |
 | Compte de test | `PATCH /utilisateurs/{id}/compte-test?actif=true` | — |
 
+## Vérifications : historique et qui a décidé
+
+`GET /api/admin/kyc/historique?statut=&profil=&traitePar=&q=&page=0&taille=20`
+
+- Tous les documents : `EN_ATTENTE`, `APPROUVE`, `REJETE`, et `DECISION_EQUIPE` (niveau changé directement par l'équipe depuis la fiche d'un utilisateur).
+- Chaque ligne : `utilisateur`, `profileType`, `typeDocument`, `documentUrl`, `niveauVise`, `statut`, `commentaire`, `soumisLe`, `traiteLe`, **`traitePar`** (le membre de l'équipe) et **`traiteParRole`**.
+- `parStatut` : compteurs ; `parMembre` : combien chaque membre a validé, refusé ou décidé directement.
+- `traitePar=<id du membre>` : toutes les décisions d'un membre. `profil` : par profil d'utilisateur.
+- La fiche utilisateur (`documents`) renvoie les mêmes lignes.
+- Quand un utilisateur envoie un document, les super-admins et opérateurs KYC reçoivent la notification « Document à vérifier » (lien `/admin/kyc`).
+- `GET /api/admin/kyc/en-attente`, `approuver`, `rejeter` : inchangés.
+
 ## Contenu
 
 | Quoi | Lister | Agir |

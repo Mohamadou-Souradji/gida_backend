@@ -54,6 +54,9 @@ public class JwtTokenProvider {
         return Jwts.builder()
                 .subject(userId)
                 .claim("type", "refresh")
+                // Identifiant unique : deux connexions dans la meme seconde donnaient le meme jeton
+                // (violation d'unicite en base -> erreur 500 au double appui sur "Se connecter").
+                .id(java.util.UUID.randomUUID().toString())
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + refreshExpirationMs))
                 .signWith(key(), Jwts.SIG.HS256)

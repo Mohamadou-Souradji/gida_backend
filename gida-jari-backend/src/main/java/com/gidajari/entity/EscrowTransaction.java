@@ -89,6 +89,22 @@ public class EscrowTransaction {
     /** Delai annonce dans le devis. */
     private String delai;
 
+    /** Avance de demarrage reprise du devis (R-07, R-08). */
+    @Column(name = "avance_materiaux_fcfa", nullable = false)
+    private Long avanceMateriauxFcfa = 0L;
+
+    @Column(name = "avance_main_oeuvre_fcfa", nullable = false)
+    private Long avanceMainOeuvreFcfa = 0L;
+
+    /** Date du proces-verbal de reception (CT-11). */
+    @Column(name = "receptionne_le")
+    private Instant receptionneLe;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("avanceFcfa")
+    public long avanceFcfa() {
+        return (avanceMateriauxFcfa == null ? 0 : avanceMateriauxFcfa) + (avanceMainOeuvreFcfa == null ? 0 : avanceMainOeuvreFcfa);
+    }
+
     /** Total rembourse au client par decision de mediation. */
     @Column(name = "montant_rembourse_fcfa", nullable = false)
     private Long montantRembourseFcfa = 0L;
@@ -97,7 +113,7 @@ public class EscrowTransaction {
     @com.fasterxml.jackson.annotation.JsonProperty("montantDeposeFcfa")
     public long montantDeposeFcfa() {
         return milestones.stream().filter(EscrowMilestone::isDepose)
-                .mapToLong(m -> m.getMontantFcfa() == null ? 0 : m.getMontantFcfa()).sum();
+                .mapToLong(EscrowMilestone::aVerserFcfa).sum();
     }
 
     @OneToMany(mappedBy = "escrowTransaction", cascade = CascadeType.ALL, orphanRemoval = true)

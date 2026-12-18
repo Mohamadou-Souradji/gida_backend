@@ -45,6 +45,10 @@ public class OTPVerification {
     private boolean utilise = false;
     private int tentatives = 0;
 
+    /** AC-03 : apres 3 codes faux, plus aucun code pour ce numero pendant 15 minutes. */
+    @Column(name = "bloque_jusqu_au")
+    private Instant bloqueJusquAu;
+
     private Instant expireLe;
 
     @Column(name = "created_at", nullable = false, updatable = false)

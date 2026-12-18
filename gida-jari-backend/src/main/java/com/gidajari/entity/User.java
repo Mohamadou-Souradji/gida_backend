@@ -90,6 +90,37 @@ public abstract class User {
     @Column(name = "suspendu_le")
     private java.time.Instant suspenduLe;
 
+    /** Photo de profil ou logo (AP-04), quartier et ville (jauge C5), pays de residence (diaspora). */
+    @Column(name = "photo_url", length = 300)
+    private String photoUrl;
+
+    @Column(name = "ville", length = 120)
+    private String ville;
+
+    @Column(name = "quartier", length = 120)
+    private String quartier;
+
+    @Column(name = "pays_residence", length = 80)
+    private String paysResidence;
+
+    /** Premier acces deja vu (AP-01) : l'ecran de bienvenue ne s'affiche qu'une fois. */
+    @JsonIgnore
+    @Column(name = "accueil_vu_le")
+    private Instant accueilVuLe;
+
+    /** A13 : personne qui a cree le compte d'une entreprise, d'un fournisseur ou d'une ONG. */
+    @Column(name = "nom_responsable", length = 120)
+    private String nomResponsable;
+
+    /** Version des conditions generales acceptee et date d'acceptation (DC-07, R-20). */
+    @JsonIgnore
+    @Column(name = "cg_version", length = 20)
+    private String cgVersion;
+
+    @JsonIgnore
+    @Column(name = "cg_acceptees_le")
+    private Instant cgAccepteesLe;
+
     @Column(name = "actif", nullable = false)
     private boolean actif = true;
 

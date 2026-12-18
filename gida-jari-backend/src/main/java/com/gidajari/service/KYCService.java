@@ -43,21 +43,105 @@ public class KYCService {
     private final AdminJournalService journal;
     private final NotificationService notificationService;
     private final org.springframework.context.ApplicationEventPublisher evenements;
+    private final AdminEquipeService equipe;
+    private final FileStorageService fichiers;
+
+    /** Statut d'une decision directe de l'equipe (sans document), tracee dans l'historique. */
+    public static final String DECISION_EQUIPE = "DECISION_EQUIPE";
 
     @Transactional
     public KYCSubmission soumettre(KYCSubmission submission) {
+        submission.setTypeDocument(typeValide(submission.getNiveauVise(), submission.getTypeDocument()));
         if (submission.getNiveauVise().ordinal() <= KycLevel.NIVEAU_2_IDENTITE_DECLAREE.ordinal()) {
             throw new IllegalArgumentException(
                     "Les niveaux 1 et 2 sont automatiques (téléphone vérifié, profil complété) : "
                             + "soumettez un document pour le niveau 3 ou plus.");
         }
         submission.setStatut(EN_ATTENTE);
-        return kycSubmissionRepository.save(submission);
+        KYCSubmission saved = kycSubmissionRepository.save(submission);
+        // Alerte a l'equipe qui decide les verifications (super-admins et operateurs KYC).
+        User u = saved.getUser();
+        String texte = com.gidajari.dto.Fiches.nom(u) + " (" + libelleProfil(u) + ") a envoyé un document à vérifier : "
+                + saved.getTypeDocument() + ".";
+        for (User admin : equipe.comptesAvecRole(java.util.EnumSet.of(
+                com.gidajari.entity.enums.AdminRole.SUPER_ADMIN, com.gidajari.entity.enums.AdminRole.OPERATEUR_KYC))) {
+            if (!admin.getId().equals(u.getId())) {
+                notificationService.notifier(admin, "Document à vérifier", texte, "/admin/kyc");
+            }
+        }
+        return saved;
+    }
+
+    /**
+     * VC-02 : un document envoye par erreur se supprime tant qu'il est en attente ; le fichier est
+     * efface du stockage. L'equipe n'en garde aucune trace.
+     */
+    @Transactional
+    public void supprimerParAuteur(String submissionId, User auteur) {
+        KYCSubmission s = getEnAttente(submissionId);
+        if (!s.getUser().getId().equals(auteur.getId())) {
+            throw new com.gidajari.service.exception.AccesRefuseException("Ce document ne vous appartient pas");
+        }
+        fichiers.supprimer(s.getDocumentUrl());
+        kycSubmissionRepository.delete(s);
+    }
+
+    /** VC-02 : remplacer le fichier (et son type) tant que le document est en attente. */
+    @Transactional
+    public KYCSubmission remplacerParAuteur(String submissionId, User auteur, String typeDocument, String documentUrl) {
+        KYCSubmission s = getEnAttente(submissionId);
+        if (!s.getUser().getId().equals(auteur.getId())) {
+            throw new com.gidajari.service.exception.AccesRefuseException("Ce document ne vous appartient pas");
+        }
+        if (documentUrl == null || documentUrl.isBlank()) {
+            throw new IllegalArgumentException("Choisissez le nouveau fichier");
+        }
+        if (typeDocument != null && !typeDocument.isBlank()) {
+            typeDocument = typeValide(s.getNiveauVise(), typeDocument);
+        }
+        fichiers.supprimer(s.getDocumentUrl());
+        s.setDocumentUrl(documentUrl.trim());
+        if (typeDocument != null && !typeDocument.isBlank()) {
+            s.setTypeDocument(typeDocument.trim());
+        }
+        return kycSubmissionRepository.save(s);
+    }
+
+    /**
+     * A12 : types de document acceptes pour chaque niveau. Un passeport n'est pas un document
+     * professionnel, un NIF n'est pas une piece d'identite.
+     */
+    public static final java.util.Map<KycLevel, java.util.List<String>> TYPES = java.util.Map.of(
+            KycLevel.NIVEAU_3_PIECE_IDENTITE, java.util.List.of("Carte d'identité", "Passeport", "Carte consulaire", "Permis de conduire"),
+            KycLevel.NIVEAU_4_JUSTIFICATIF_DOMICILE, java.util.List.of("Facture d'eau ou d'électricité", "Certificat de résidence", "Contrat de bail"),
+            KycLevel.NIVEAU_5_DOCUMENTS_PROFESSIONNELS, java.util.List.of("NIF", "RCCM", "Agrément", "Diplôme", "Statuts", "Carte professionnelle"));
+
+    static String typeValide(KycLevel niveau, String type) {
+        java.util.List<String> admis = TYPES.get(niveau);
+        if (admis == null) {
+            return type;
+        }
+        String t = type == null ? "" : type.trim();
+        for (String a : admis) {
+            if (a.equalsIgnoreCase(t) || (a.equals("Carte d'identité") && t.equalsIgnoreCase("CNI"))) {
+                return a;
+            }
+        }
+        throw new IllegalArgumentException("Pour ce niveau, le document doit être : " + String.join(", ", admis) + ".");
+    }
+
+    /** A1 : personne ne decide de ses propres documents, meme avec des droits d'administration. */
+    private static void exigerAutreMembre(KYCSubmission s, User admin) {
+        if (s.getUser().getId().equals(admin.getId())) {
+            throw new com.gidajari.service.exception.AccesRefuseException(
+                    "Vous ne pouvez pas décider de vos propres documents : un autre membre de l'équipe doit le faire.");
+        }
     }
 
     @Transactional
     public KYCSubmission approuver(String submissionId, User admin) {
         KYCSubmission s = getEnAttente(submissionId);
+        exigerAutreMembre(s, admin);
         s.setStatut(APPROUVE);
         s.setValideParAdmin(admin);
         s.setTraiteLe(Instant.now());
@@ -74,6 +158,7 @@ public class KYCService {
     @Transactional
     public KYCSubmission rejeter(String submissionId, User admin, String commentaire) {
         KYCSubmission s = getEnAttente(submissionId);
+        exigerAutreMembre(s, admin);
         s.setStatut(REJETE);
         s.setValideParAdmin(admin);
         s.setCommentaireValidation(commentaire);
@@ -82,6 +167,37 @@ public class KYCService {
         notificationService.notifier(s.getUser(), "Document refusé",
                 "Votre document n'a pas pu être validé : " + commentaire + ". Vous pouvez en envoyer un autre.", "/compte/kyc");
         return kycSubmissionRepository.save(s);
+    }
+
+    /**
+     * Decision directe de l'equipe sur le niveau (verification en agence, correction) : tracee comme
+     * une ligne de l'historique des verifications, avec le membre de l'equipe qui l'a prise.
+     */
+    @Transactional
+    public KYCSubmission enregistrerDecisionEquipe(User user, KycLevel niveau, User admin, String motif) {
+        KYCSubmission s = new KYCSubmission();
+        s.setUser(user);
+        s.setNiveauVise(niveau);
+        s.setTypeDocument("Décision de l'équipe");
+        s.setStatut(DECISION_EQUIPE);
+        s.setValideParAdmin(admin);
+        s.setCommentaireValidation(motif);
+        s.setTraiteLe(Instant.now());
+        return kycSubmissionRepository.save(s);
+    }
+
+    private static String libelleProfil(User u) {
+        if (u.getProfileType() == null) {
+            return "sans profil";
+        }
+        return switch (u.getProfileType()) {
+            case CLIENT_PARTICULIER -> "client";
+            case ARTISAN -> "artisan";
+            case ENTREPRISE_BTP -> "entreprise BTP";
+            case INGENIEUR_ARCHITECTE -> "ingénieur / architecte";
+            case FOURNISSEUR_MATERIAUX -> "fournisseur";
+            case ONG_INSTITUTION -> "ONG / institution";
+        };
     }
 
     /** Monte le niveau KYC d'un utilisateur (jamais de retrogradation). */
@@ -163,6 +279,9 @@ public class KYCService {
     static String texteValidation(KycLevel niveau) {
         if (niveau.ordinal() >= KycLevel.NIVEAU_5_DOCUMENTS_PROFESSIONNELS.ordinal()) {
             return "Vos documents professionnels sont validés. Vous avez le badge « Professionnel vérifié ».";
+        }
+        if (niveau == KycLevel.NIVEAU_4_JUSTIFICATIF_DOMICILE) {
+            return "Votre justificatif de domicile est validé.";
         }
         if (niveau.ordinal() >= KycLevel.NIVEAU_3_PIECE_IDENTITE.ordinal()) {
             return "Votre pièce d'identité est validée. Vous avez le badge « Identité vérifiée ».";

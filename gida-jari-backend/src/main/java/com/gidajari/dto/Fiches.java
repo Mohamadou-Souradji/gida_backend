@@ -116,6 +116,9 @@ public final class Fiches {
         } else if (c instanceof ONGInstitution o) {
             photo = o.getLogoUrl();
         }
+        if (photo == null) {
+            photo = u.getPhotoUrl();
+        }
         Double moyenne = nombreAvis > 0 ? u.getProfileScore() : null;
         boolean peut = u.isActif() && !Boolean.FALSE.equals(disponible);
         return new CartePrestataire(u.getId(), u.getProfileType() != null ? u.getProfileType().name() : null,

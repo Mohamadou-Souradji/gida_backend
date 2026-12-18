@@ -39,6 +39,7 @@ public class OngController {
     private static final ZoneId NIAMEY = ZoneId.of("Africa/Niamey");
 
     private final ONGInstitutionRepository ongRepository;
+    private final com.gidajari.service.IdentifiantsService identifiants;
     private final AppelOffreRepository appelOffreRepository;
     private final CandidatureAORepository candidatureRepository;
     private final CurrentUserProvider currentUserProvider;
@@ -67,7 +68,8 @@ public class OngController {
             existant.setRaisonSociale(dto.getRaisonSociale());
         }
         if (dto.getNifOuRccm() != null) {
-            existant.setNifOuRccm(dto.getNifOuRccm());
+            identifiants.exigerUnique(userId, dto.getNifOuRccm(), "NIF ou RCCM");
+            existant.setNifOuRccm(dto.getNifOuRccm().trim());
         }
         if (dto.getTypeOrganisation() != null) {
             existant.setTypeOrganisation(dto.getTypeOrganisation());

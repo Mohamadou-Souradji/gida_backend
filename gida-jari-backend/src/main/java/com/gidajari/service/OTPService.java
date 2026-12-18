@@ -44,8 +44,17 @@ public class OTPService {
     @Value("${gida-jari.otp.tentatives-max:5}")
     private int tentativesMax;
 
-    @Value("${gida-jari.otp.demandes-max-par-10-minutes:3}")
+    /** AC-03 : au plus 3 demandes par heure et par numero. */
+    @Value("${gida-jari.otp.demandes-max-par-heure:3}")
     private int demandesMax;
+
+    /** AC-03 : « Renvoyer le code » possible apres 60 secondes. */
+    @Value("${gida-jari.otp.delai-renvoi-secondes:60}")
+    private int delaiRenvoiSecondes;
+
+    /** AC-03 : blocage de 15 minutes apres 3 erreurs. */
+    @Value("${gida-jari.otp.blocage-minutes:15}")
+    private int blocageMinutes;
 
     /** "email" (par defaut) ou "sms". */
     @Value("${gida-jari.otp.canal:email}")
@@ -107,9 +116,17 @@ public class OTPService {
      */
     @Transactional
     public void genererEtEnvoyer(String phone, String email) {
-        long recentes = otpRepository.countByPhoneAndCreatedAtAfter(phone, Instant.now().minus(10, ChronoUnit.MINUTES));
+        exigerNonBloque(phone);
+        otpRepository.findTopByPhoneOrderByCreatedAtDesc(phone).ifPresent(dernier -> {
+            long ecoule = java.time.Duration.between(dernier.getCreatedAt(), Instant.now()).getSeconds();
+            if (ecoule < delaiRenvoiSecondes) {
+                throw new IllegalStateException("Un code vient d'être envoyé. Vous pourrez en demander un autre dans "
+                        + (delaiRenvoiSecondes - ecoule) + " secondes.");
+            }
+        });
+        long recentes = otpRepository.countByPhoneAndCreatedAtAfter(phone, Instant.now().minus(1, ChronoUnit.HOURS));
         if (recentes >= demandesMax) {
-            throw new IllegalStateException("Trop de demandes de code. Réessayez dans quelques minutes.");
+            throw new IllegalStateException("Trop de demandes de code pour ce numéro : réessayez dans une heure.");
         }
         boolean viaEmail = parEmail();
         if (viaEmail && email == null) {
@@ -174,23 +191,47 @@ public class OTPService {
      * Verifie le code ; incremente le compteur d'essais et bloque apres tentatives-max echecs.
      * @return la demande validee (avec l'email destinataire), ou vide si le code est faux / expire.
      */
-    @Transactional(noRollbackFor = IllegalStateException.class)
+    // Transaction propre (REQUIRES_NEW) : un essai faux et le blocage (AC-03) sont enregistres meme
+    // si l'appelant annule la sienne en renvoyant l'erreur.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+            noRollbackFor = IllegalStateException.class)
     public Optional<OTPVerification> verifier(String phone, String code) {
         OTPVerification otp = otpRepository.findTopByPhoneAndUtiliseFalseOrderByCreatedAtDesc(phone).orElse(null);
         if (otp == null || otp.getExpireLe().isBefore(Instant.now())) {
             return Optional.empty();
         }
+        exigerNonBloque(phone);
         if (otp.getTentatives() >= tentativesMax) {
             throw new IllegalStateException("Trop d'essais : demandez un nouveau code.");
         }
         if (code == null || !passwordEncoder.matches(code, otp.getCodeHash())) {
             otp.setTentatives(otp.getTentatives() + 1);
+            if (otp.getTentatives() >= tentativesMax) {
+                otp.setBloqueJusquAu(Instant.now().plus(blocageMinutes, ChronoUnit.MINUTES));
+                otpRepository.save(otp);
+                throw new IllegalStateException(tentativesMax + " codes faux : ce numéro est bloqué pendant "
+                        + blocageMinutes + " minutes. Réessayez ensuite avec un nouveau code.");
+            }
             otpRepository.save(otp);
             return Optional.empty();
         }
         otp.setUtilise(true);
         otpRepository.save(otp);
         return Optional.of(otp);
+    }
+
+    /** AC-03 : apres 3 erreurs, ni verification ni nouveau code pendant 15 minutes. */
+    private void exigerNonBloque(String phone) {
+        otpRepository.findTopByPhoneAndBloqueJusquAuAfterOrderByBloqueJusquAuDesc(phone, Instant.now()).ifPresent(o -> {
+            long minutes = Math.max(1, java.time.Duration.between(Instant.now(), o.getBloqueJusquAu()).toMinutes() + 1);
+            throw new IllegalStateException("Ce numéro est bloqué après " + tentativesMax + " codes faux. Réessayez dans "
+                    + minutes + " minute(s).");
+        });
+    }
+
+    /** Delai avant de pouvoir redemander un code (ecran « Renvoyer le code »). */
+    public int getDelaiRenvoiSecondes() {
+        return delaiRenvoiSecondes;
     }
 
     private String genererCode() {

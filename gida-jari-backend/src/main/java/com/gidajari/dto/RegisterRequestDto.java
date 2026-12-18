@@ -34,6 +34,9 @@ public record RegisterRequestDto(
         String password,
 
         @NotBlank(message = "Confirmation du mot de passe requise")
-        String confirmPassword
+        String confirmPassword,
+
+        /** Version des conditions generales cochee a l'inscription (DC-07). Facultatif pour les anciens ecrans. */
+        String cgVersionAcceptee
 ) {
 }

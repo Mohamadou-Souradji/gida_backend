@@ -106,9 +106,10 @@ public class ReclamationService {
 
         User autre = estClient ? t.getBeneficiaire() : t.getPayeur();
         // C7 "Reclamation ouverte"
-        notificationService.notifier(autre, "Réclamation ouverte",
-                "Une réclamation est ouverte sur l'étape " + jalon.getOrdre() + ". L'équipe Gida Jari vous contacte sous "
-                        + delaiMediationHeures + " heures.", "/reclamations/" + saved.getId());
+        notificationService.notifier(autre, "Réclamation sur une étape",
+                "Une réclamation est ouverte sur l'étape " + jalon.getOrdre() + " (" + jalon.getLibelle()
+                        + "). Répondez sous 48 h ; l'équipe Gida Jari décide sous " + delaiMediationHeures + " heures.",
+                "/reclamations/" + saved.getId());
         return vue(saved, auteur);
     }
 
@@ -182,7 +183,7 @@ public class ReclamationService {
         EscrowTransaction t = r.getEscrowTransaction();
         Jalon jalon = r.getJalon();
         EscrowMilestone m = escrowService.trancheDuJalon(t, jalon);
-        long montant = m.getMontantFcfa();
+        long montant = m.aVerserFcfa();
         switch (decision) {
             case VERSER -> {
                 validerEtape(jalon);
@@ -216,9 +217,10 @@ public class ReclamationService {
         journal.journaliser(admin, "RECLAMATION_DECIDEE", "Reclamation", r.getId(), decision + " - " + texte);
 
         // C7 "Reclamation close" : les deux parties.
-        String message = "La réclamation sur l'étape " + jalon.getOrdre() + " est close : " + texte.trim();
-        notificationService.notifier(t.getPayeur(), "Réclamation close", message, "/reclamations/" + r.getId());
-        notificationService.notifier(t.getBeneficiaire(), "Réclamation close", message, "/reclamations/" + r.getId());
+        String message = "La médiation sur l'étape " + jalon.getOrdre() + " (" + jalon.getLibelle()
+                + ") est terminée. Consultez la décision : " + texte.trim();
+        notificationService.notifier(t.getPayeur(), "Décision rendue", message, "/reclamations/" + r.getId());
+        notificationService.notifier(t.getBeneficiaire(), "Décision rendue", message, "/reclamations/" + r.getId());
         return vue(r, admin);
     }
 

@@ -62,6 +62,7 @@ public class AdminGestionService {
     private final ProjetService projetService;
     private final DevisService devisService;
     private final PasswordEncoder passwordEncoder;
+    private final KYCService kycService;
 
     // ================================================================== utilisateurs
 
@@ -141,13 +142,16 @@ public class AdminGestionService {
                     msgs.isEmpty() ? null : msgs.get(msgs.size() - 1).getCreatedAt());
         }).toList();
 
-        List<JournalLigne> historique = journalRepository.findTop50ByCibleIdOrderByCreatedAtDesc(id).stream()
+        java.util.List<String> cibles = new java.util.ArrayList<>(java.util.List.of(id));
+        kycRepository.findByUserIdOrderByCreatedAtDesc(id).forEach(k -> cibles.add(k.getId()));
+        List<JournalLigne> historique = journalRepository.findTop50ByCibleIdInOrderByCreatedAtDesc(cibles).stream()
                 .map(j -> new JournalLigne(j.getAction(), j.getDetail(), AdminVues.nom(j.getAdmin()), j.getCreatedAt()))
                 .toList();
 
         return new UtilisateurFiche(resume, profil(u), u.getMotifSuspension(), u.getSuspenduLe(),
                 new ArgentResume(u.getWalletBalance() == null ? 0 : u.getWalletBalance(), retire, recu, paye),
-                projets, devis, propositions, chantiers, reclamations, kycRepository.findByUserIdOrderByCreatedAtDesc(id),
+                projets, devis, propositions, chantiers, reclamations,
+                kycRepository.findByUserIdOrderByCreatedAtDesc(id).stream().map(this::kyc).toList(),
                 recus, donnes, produits, appels, retraits, portfolioRepository.findByProprietaireIdOrderByCreatedAtDesc(id),
                 conversations, historique);
     }
@@ -209,9 +213,14 @@ public class AdminGestionService {
     @Transactional
     public UtilisateurLigne changerNiveau(String id, KycLevel niveau, String motif, User admin) {
         User u = getUser(id);
+        if (u.getId().equals(admin.getId())) {
+            throw new com.gidajari.service.exception.AccesRefuseException(
+                    "Vous ne pouvez pas changer votre propre vérification : un autre membre de l'équipe doit le faire.");
+        }
         KycLevel avant = u.getKycLevel();
         u.setKycLevel(niveau);
         userRepository.save(u);
+        kycService.enregistrerDecisionEquipe(u, niveau, admin, motif);
         journal.journaliser(admin, "VERIFICATION_MODIFIEE", "User", id, avant + " -> " + niveau + " : " + motif);
         notificationService.notifier(u, "Vérification mise à jour",
                 "L'équipe Gida Jari a mis à jour la vérification de votre compte.", "/compte");
@@ -243,6 +252,65 @@ public class AdminGestionService {
         User u = getUser(id);
         notificationService.notifier(u, titre, message, "/notifications");
         journal.journaliser(admin, "MESSAGE_EQUIPE", "User", id, titre + " : " + message);
+    }
+
+    // ================================================================== historique des verifications
+
+    /**
+     * Toutes les verifications (en attente, validees, refusees, decisions directes), filtrables par
+     * statut, profil, membre de l'equipe qui a decide, et recherche (nom, numero, document).
+     */
+    @Transactional(readOnly = true)
+    public KycHistorique historiqueKyc(String statut, ProfileType profil, String traitePar, String q, int page, int taille) {
+        String nq = norm(q);
+        String chiffres = q == null ? "" : q.replaceAll("[^0-9]", "");
+        List<KYCSubmission> toutes = kycRepository.findAll().stream()
+                .sorted(Comparator.comparing((KYCSubmission k) -> k.getTraiteLe() != null ? k.getTraiteLe() : k.getCreatedAt()).reversed())
+                .toList();
+        Map<String, Long> parStatut = new LinkedHashMap<>();
+        for (String s : List.of(KYCService.EN_ATTENTE, KYCService.APPROUVE, KYCService.REJETE, KYCService.DECISION_EQUIPE)) {
+            parStatut.put(s, toutes.stream().filter(k -> s.equals(k.getStatut())).count());
+        }
+        Map<String, long[]> compte = new LinkedHashMap<>();
+        Map<String, User> membres = new LinkedHashMap<>();
+        for (KYCSubmission k : toutes) {
+            if (k.getValideParAdmin() == null) {
+                continue;
+            }
+            String aid = k.getValideParAdmin().getId();
+            membres.putIfAbsent(aid, k.getValideParAdmin());
+            long[] c = compte.computeIfAbsent(aid, x -> new long[3]);
+            if (KYCService.APPROUVE.equals(k.getStatut())) c[0]++;
+            else if (KYCService.REJETE.equals(k.getStatut())) c[1]++;
+            else if (KYCService.DECISION_EQUIPE.equals(k.getStatut())) c[2]++;
+        }
+        List<DecisionsMembre> parMembre = compte.entrySet().stream()
+                .map(e -> new DecisionsMembre(Personne.de(membres.get(e.getKey())),
+                        equipe.roleDeUtilisateur(e.getKey()).map(Enum::name).orElse("ANCIEN_MEMBRE"),
+                        e.getValue()[0], e.getValue()[1], e.getValue()[2]))
+                .sorted(Comparator.comparingLong((DecisionsMembre m) -> m.approuves() + m.refuses() + m.decisionsDirectes()).reversed())
+                .toList();
+        List<KycLigne> lignes = toutes.stream()
+                .filter(k -> statut == null || statut.isBlank() || statut.equals(k.getStatut()))
+                .filter(k -> profil == null || k.getUser().getProfileType() == profil)
+                .filter(k -> traitePar == null || traitePar.isBlank()
+                        || (k.getValideParAdmin() != null && k.getValideParAdmin().getId().equals(traitePar)))
+                .map(this::kyc)
+                .filter(l -> nq.isEmpty() || norm(l.utilisateur().nom()).contains(nq) || norm(l.typeDocument()).contains(nq)
+                        || (l.traitePar() != null && norm(l.traitePar().nom()).contains(nq))
+                        || (chiffres.length() >= 4 && l.utilisateur().phone() != null && l.utilisateur().phone().contains(chiffres)))
+                .toList();
+        return new KycHistorique(paginer(lignes, page, taille), parStatut, parMembre);
+    }
+
+    private KycLigne kyc(KYCSubmission k) {
+        User u = k.getUser();
+        User a = k.getValideParAdmin();
+        return new KycLigne(k.getId(), Personne.de(u), u.getProfileType() != null ? u.getProfileType().name() : null,
+                k.getNiveauVise() != null ? k.getNiveauVise().name() : null, k.getTypeDocument(), k.getDocumentUrl(),
+                k.getStatut(), k.getCommentaireValidation(), k.getCreatedAt(), k.getTraiteLe(),
+                a == null ? null : Personne.de(a),
+                a == null ? null : equipe.roleDeUtilisateur(a.getId()).map(Enum::name).orElse("ANCIEN_MEMBRE"));
     }
 
     // ================================================================== projets
@@ -731,7 +799,7 @@ public class AdminGestionService {
         String role = t.getPayeur().getId().equals(pourQui) ? "CLIENT"
                 : t.getBeneficiaire().getId().equals(pourQui) ? "PRESTATAIRE" : "INGENIEUR_SUIVI";
         long verse = t.getMilestones().stream().filter(EscrowMilestone::isLibere)
-                .mapToLong(m -> m.getMontantFcfa() - (m.getRembourseFcfa() == null ? 0 : m.getRembourseFcfa())).sum();
+                .mapToLong(m -> m.aVerserFcfa() - (m.getRembourseFcfa() == null ? 0 : m.getRembourseFcfa())).sum();
         return new ChantierResume(t.getId(), t.getProjet().getId(), t.getProjet().getTitre(), role,
                 Personne.de(t.getPayeur()), Personne.de(t.getBeneficiaire()),
                 com.gidajari.dto.Chantiers.statut(t).name(),

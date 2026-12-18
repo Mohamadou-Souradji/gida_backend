@@ -31,7 +31,8 @@ public final class Chantiers {
                         StatutEtape statut, boolean argentSecurise, boolean depotSimule,
                         Long commissionFcfa, Long montantNetFcfa, long rembourseFcfa, boolean versementEnAttente,
                         String preuvePhotoUrls, Double latitude, Double longitude, String commentaireClient,
-                        java.time.Instant soumisLe, java.time.Instant valideLe) {}
+                        java.time.Instant soumisLe, java.time.Instant valideLe,
+                        boolean avance, long avanceRembourseeFcfa, long aDeposerFcfa) {}
 
     public record ChantierVue(String id, String projetId, String projetTitre, String lieu,
                               Fiches.Personne client, Fiches.Personne prestataire, Fiches.Personne ingenieurSuivi,
@@ -40,7 +41,28 @@ public final class Chantiers {
                               long montantRembourseFcfa, long montantADeposerFcfa,
                               List<Etape> etapes, String conversationId,
                               boolean modeDemonstration, String bandeau, boolean simulationPossible,
-                              boolean paiementActif, String devisId, java.time.Instant createdAt) {}
+                              boolean paiementActif, String devisId, java.time.Instant createdAt,
+                              String contratId, String contratStatut, long avanceFcfa, int avancementPct,
+                              String gardeDesFonds, java.time.Instant receptionneLe) {}
+
+    /** PA-02 : libelle de la garde des fonds, le meme sur tous les ecrans d'argent. */
+    public static final String GARDE = "Fonds gardés chez un établissement agréé, sur un compte séparé de nos fonds.";
+
+    /** Avancement du chantier : part du montant des etapes validees (hors avance). */
+    public static int avancement(EscrowTransaction t) {
+        long total = 0, fait = 0;
+        for (EscrowMilestone m : t.getMilestones()) {
+            if (m.isAvance() || m.getJalon() == null || m.getJalon().getStatut() == JalonStatus.ANNULE) {
+                continue;
+            }
+            long v = m.getMontantFcfa() == null ? 0 : m.getMontantFcfa();
+            total += v;
+            if (m.getJalon().getStatut() == JalonStatus.VALIDE) {
+                fait += v;
+            }
+        }
+        return total == 0 ? 0 : (int) Math.round(fait * 100.0 / total);
+    }
 
     public static StatutEtape statutEtape(EscrowMilestone m) {
         Jalon j = m.getJalon();
@@ -92,7 +114,8 @@ public final class Chantiers {
                             statutEtape(m), m.isDepose(), m.isDepotSimule(), m.getCommissionFcfa(), m.getMontantNetFcfa(),
                             m.getRembourseFcfa() != null ? m.getRembourseFcfa() : 0L, m.isVersementEnAttente(),
                             j.getPreuvePhotoUrls(), j.getLatitude(), j.getLongitude(), j.getCommentaireClient(),
-                            j.getSoumisLe(), j.getValideLe());
+                            j.getSoumisLe(), j.getValideLe(), m.isAvance(),
+                            m.getAvanceRembourseeFcfa() != null ? m.getAvanceRembourseeFcfa() : 0L, m.aVerserFcfa());
                 })
                 .toList();
     }

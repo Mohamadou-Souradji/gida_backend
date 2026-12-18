@@ -26,7 +26,8 @@ public final class Annuaire {
 
     /** Fiche publique d'un professionnel (RG-45) : jamais de telephone (RG-34). */
     public record FichePublique(Fiches.CartePrestataire carte, String presentation, Long tarifJournalierFcfa,
-                                Integer effectif, List<PortfolioItem> vitrine, List<Avis> avis) {}
+                                Integer effectif, List<PortfolioItem> vitrine, List<Avis> avis,
+                                String responsable) {}
 
     /** Un produit tel que le voit un acheteur. */
     public record Produit(String id, String nom, String categorie, String unite, Long prixUnitaireFcfa,

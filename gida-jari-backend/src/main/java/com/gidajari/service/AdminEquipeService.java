@@ -59,6 +59,18 @@ public class AdminEquipeService {
         return userRepository.findById(userId).filter(User::isActif).flatMap(u -> roleDuTelephone(u.getPhone()));
     }
 
+    /** Comptes de l'equipe ayant ce(s) role(s), actifs et inscrits (destinataires des alertes). */
+    @Transactional(readOnly = true)
+    public List<User> comptesAvecRole(Set<AdminRole> roles) {
+        List<User> comptes = new ArrayList<>();
+        for (MembreEquipe m : lister()) {
+            if (m.actif() && roles.contains(AdminRole.valueOf(m.role()))) {
+                userRepository.findByPhone(m.phone()).filter(User::isActif).ifPresent(comptes::add);
+            }
+        }
+        return comptes;
+    }
+
     @Transactional(readOnly = true)
     public List<MembreEquipe> lister() {
         List<MembreEquipe> liste = new ArrayList<>();
